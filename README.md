@@ -1,4 +1,4 @@
-# Egyptian Government Asset Auction Portal (Team 11)
+# Egyptian Government Asset Auction Portal
 
 PERN stack: PostgreSQL, Express, React (Vite), JWT.
 
