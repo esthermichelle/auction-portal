@@ -1,0 +1,5 @@
+# role-key=github-username   (replace EVERY value; the script refuses to run with placeholders)
+amr=REPLACE_ME
+esther=REPLACE_ME
+member3=REPLACE_ME
+member4=REPLACE_ME
