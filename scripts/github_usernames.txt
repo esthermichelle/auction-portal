@@ -1,5 +1,0 @@
-# role-key=github-username
-amrshahin=amrshahin-12
-esther=esthermichelle
-Malak=MalakMohamedElmukhtar
-amrMahmoud=freshAcc32
