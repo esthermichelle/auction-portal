@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -57,7 +56,8 @@ add_issue "02 - Update ERD to Match the Final Database Schema" "docs" <<'BODY'
 Make the ERD match `backend/migrations/001_init.sql` exactly.
 
 ## Tasks
-- Update ITEM_SESSION / WINS with `outcome`, `win_status`, `approval_due_at`, and `payment_deadline`.
+- Update AUCTION_LISTING / WINS with `listing_status`, `win_status`, `approval_due_at`, and `payment_deadline`.
+- Keep LOT (`lot_status`) and AUCTION_LISTING separate: a lot can have many listings over time.
 - Update APPROVES_WINNER so `approved_by` can be a Seller or Admin.
 - Update PAYMENT with `payment_status` and `deposit_credit_applied`; remove `due_date`.
 - Keep payment types limited to `deposit` and `item_payment`.
@@ -161,7 +161,8 @@ Manage auction assets and their related information.
 - Insert ITEM and its CAR or SCRAP subtype in one transaction.
 - Ensure `item_type` matches the subtype.
 - List and read storage sites and government bodies.
-- Manage item statuses: `available`, `listed`, `sold`, `withdrawn`.
+- Manage lot statuses (`lot_status`): `available`, `listed`, `sold`, `withdrawn`.
+- Ensure `item_type` matches `lot_type` (a lot never mixes cars and scrap).
 - Allow withdrawal only when no live listing exists.
 - Prevent deleting items that already have listings.
 - Extend the existing `GET /api/items` implementation.
@@ -181,7 +182,7 @@ Allow Sellers to create auction sessions and add items.
 - Add listings with `starting_price` and `min_bid_increment`.
 - Reject listings where `starting_price <= deposit_amount`.
 - Prevent an item from having multiple live listings.
-- Implement session opening.
+- Implement session opening: allowed for the session's Seller or an Admin only; log it in `session_log`.
 - Allow cancellation only while the session is `scheduled`.
 - Support fresh auctions by creating a new session for returned or unsold items.
 - List and read sessions with their listings.
@@ -222,7 +223,7 @@ Implement fair and concurrency-safe bidding.
 - Map database errors to readable API responses.
 - Reject equal bids.
 - Implement bid history and current highest bid retrieval.
-- Use `item_session_current_bid`.
+- Use the current-bid view (`item_session_current_bid`, or its renamed listing equivalent in `001_init.sql`).
 - Never accept `created_at` from the client.
 
 ## Acceptance Criteria
@@ -239,13 +240,13 @@ Allow the Admin to close a session, determine winners, mark unsold items, and re
 Perform everything in one transaction.
 
 1. Lock the auction session using `SELECT ... FOR UPDATE`.
-2. If the session is not `open`, return its current state without changing anything.
+2. If the session is not `open`, return its current state without changing anything. The Admin may close before `end_time`; mark an early close clearly in `session_log`.
 3. Change status from `open` to `closing`.
 4. Select the highest bidder for each listing.
 5. Use earliest `created_at`, then smallest `bid_id`, as tie-breakers.
 6. Set winner information and `win_status = 'awaiting_approval'`.
 7. Set `approval_due_at` to the win date plus 3 days.
-8. Mark listings without bids as `unsold` and return their items to `available`.
+8. Mark listings without bids as `unsold` (`listing_status`) and return their lots to `available`.
 9. Refund registered bidders who won nothing.
 10. Keep winners' deposits held.
 11. Change session status to `settled`.
@@ -266,7 +267,7 @@ Allow Sellers and Admins to approve or reject each winning item separately.
 ## Tasks
 - Allow Sellers to list and review their pending wins.
 - Approve wins and set `payment_deadline` to approval time plus 7 days.
-- Reject wins and return their items to `available`.
+- Reject wins, set `listing_status = 'returned_to_fresh_auction'`, and return the lot to `available`.
 - Rejection must not cause deposit forfeiture.
 - Resolve the bidder's deposit after rejection.
 - Allow Admins to view wins awaiting approval past the 3-day deadline.
@@ -349,12 +350,12 @@ Allow the Admin to manually process winners who missed their payment deadlines.
 Perform everything in one transaction.
 
 1. Select overdue approved wins using `FOR UPDATE`.
-2. Order selected wins by `(item_id, session_id)`.
+2. Order selected wins by `listing_id`.
 3. Change each eligible win from `approved` to `defaulted`.
-4. Set its outcome to `returned_to_fresh_auction`.
+4. Set its `listing_status` to `returned_to_fresh_auction`.
 5. Mark leftover pending payments as failed.
 6. Forfeit the bidder's held deposit.
-7. Return the defaulted item to `available`.
+7. Return the defaulted lot to `available`.
 8. Write a separate `audit_log` and `win_log` pair for each processed win.
 9. Return a summary of the changes.
 
@@ -362,7 +363,7 @@ Perform everything in one transaction.
 - Re-listing depends on the win update.
 - A default on one item does not cancel other approved wins.
 - Paid items remain owned by the winner and keep their Release Pass.
-- A defaulter cannot bid on the same item again.
+- A defaulter cannot bid on the same lot again.
 - Fresh auctions require a new session and a new deposit.
 
 ## Acceptance Criteria
