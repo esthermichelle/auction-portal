@@ -1,27 +1,36 @@
-const { Pool } = require('pg');
-const { databaseUrl } = require('../config/env');
+import pg from 'pg';
+import { env } from '../config/env.js';
 
-const pool = new Pool({ connectionString: databaseUrl });
+const { Pool } = pg;
 
-// Repositories call run(client).query(...). With no client they use the pool;
-// with a client they join the caller's transaction.
-const run = (client) => client || pool;
+export const pool = new Pool({
+  connectionString: env.databaseUrl,
+});
 
-// Services wrap multi-step business operations in ONE transaction:
-//   await withTransaction(async (client) => { repoA.x(..., client); repoB.y(..., client); });
-async function withTransaction(fn) {
+pool.on('error', (err) => {
+  console.error('Unexpected idle PostgreSQL client error:', err);
+});
+
+export async function verifyDatabaseConnection() {
+  await pool.query('SELECT 1');
+}
+
+export async function withTransaction(callback) {
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
-    const result = await fn(client);
+    const result = await callback(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackErr) {
+      console.error('Failed to roll back database transaction:', rollbackErr);
+    }
     throw err;
   } finally {
     client.release();
   }
 }
-
-module.exports = { pool, run, withTransaction };
