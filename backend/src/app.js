@@ -1,24 +1,16 @@
-const express = require('express');
-const cors = require('cors');
-const { pool } = require('./db/pool');
-const errorHandler = require('./middleware/errorHandler');
+import express from 'express';
+import { verifyDatabaseConnection } from './db/pool.js';
+import { errorHandler } from './middlewares/errorHandler.js';
+import { notFoundHandler } from './middlewares/notFoundHandler.js';
 
-const app = express();
-app.use(cors());
+export const app = express();
+
 app.use(express.json());
 
-app.get('/test', async (_req, res, next) => {
-  try { const { rows } = await pool.query('SELECT now() AS db_time'); res.json({ ok: true, ...rows[0] }); }
-  catch (e) { next(e); }
+app.get('/health', async (_req, res) => {
+  await verifyDatabaseConnection();
+  res.status(200).json({ status: 'ok', db: 'connected' });
 });
 
-app.use('/api/auth',       require('./modules/auth/auth.routes'));
-app.use('/api/users',      require('./modules/users/users.routes'));
-app.use('/api/items',      require('./modules/items/items.routes'));
-app.use('/api/sessions',   require('./modules/sessions/sessions.routes'));
-app.use('/api/bids',       require('./modules/bids/bids.routes'));
-app.use('/api/payments',   require('./modules/payments/payments.routes'));
-app.use('/api/settlement', require('./modules/settlement/settlement.routes'));
-
+app.use(notFoundHandler);
 app.use(errorHandler);
-module.exports = app;
