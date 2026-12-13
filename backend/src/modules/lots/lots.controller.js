@@ -40,13 +40,3 @@ export async function updateItem(req, res, next) {
     next(err);
   }
 }
-
-export async function withdrawLot(req, res, next) {
-  try {
-    const lotId = req.validated?.params?.id ?? req.params.id;
-    const lot = await service.withdrawLot(lotId);
-    res.status(200).json({ lot });
-  } catch (err) {
-    next(err);
-  }
-}

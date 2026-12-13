@@ -6,15 +6,6 @@ import { pool } from '../../db/pool.js';
  * services can run several calls inside one transaction.
  */
 
-const ACTIVE_LISTING_STATUSES = [
-  'SCHEDULED',
-  'LIVE',
-  'PENDING_APPROVAL',
-  'AWAITING_DOWN_PAYMENT',
-  'AWAITING_FINAL_PAYMENT',
-  'PAID',
-];
-
 export async function insertLot(client, lotType) {
   const db = client ?? pool;
   const { rows } = await db.query(
@@ -166,14 +157,3 @@ export async function updateItem(dbOrClient, itemId, fields) {
   return rows[0] ?? null;
 }
 
-export async function hasLiveListing(dbOrClient, lotId) {
-  const db = dbOrClient ?? pool;
-  const { rows } = await db.query(
-    `SELECT 1
-     FROM auction_listing
-     WHERE lot_id = $1 AND listing_status = ANY($2::text[])
-     LIMIT 1`,
-    [lotId, ACTIVE_LISTING_STATUSES],
-  );
-  return rows.length > 0;
-}

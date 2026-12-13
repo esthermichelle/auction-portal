@@ -32,11 +32,3 @@ lotsRouter.get(
   validateRequest({ params: idParams }),
   controller.getLot,
 );
-
-lotsRouter.post(
-  '/:id/withdraw',
-  authenticate,
-  requireRole('SELLER', 'ADMIN'),
-  validateRequest({ params: idParams }),
-  controller.withdrawLot,
-);

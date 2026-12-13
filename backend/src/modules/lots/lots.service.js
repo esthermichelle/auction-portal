@@ -8,8 +8,7 @@ import * as repo from './lots.repository.js';
  * Schema notes (migrations/1797025308718_initial-schema.sql on main):
  * - `lot_type` is SINGLE | BULK | SCRAP while `item_type` is CAR | SCRAP.
  *   A SCRAP lot only contains scrap items; SINGLE/BULK lots only cars.
- * - `lot_status` is AVAILABLE | LISTED | SOLD. There is no WITHDRAWN
- *   value, so withdrawing cannot be persisted yet (see withdrawLot).
+ * - `lot_status` is AVAILABLE | LISTED | SOLD (no WITHDRAWN value yet).
  * - `car.chassis_number` has no UNIQUE constraint, so duplicates are
  *   checked here (inside the creation transaction) instead of by the DB.
  */
@@ -474,26 +473,3 @@ export async function updateItem(itemId, patch) {
   }
 }
 
-export async function withdrawLot(lotId) {
-  const lot = await repo.findLotById(pool, lotId);
-  if (!lot) {
-    throw new AppError(404, 'Lot not found');
-  }
-  if (lot.lot_status !== 'AVAILABLE') {
-    throw new AppError(
-      409,
-      `Only an available lot can be withdrawn (current lot_status: ${lot.lot_status})`,
-    );
-  }
-  if (await repo.hasLiveListing(pool, lotId)) {
-    throw new AppError(409, 'A lot with a live listing cannot be withdrawn');
-  }
-  // The lot/withdrawal preconditions hold, but the current schema only
-  // allows lot_status IN ('AVAILABLE', 'LISTED', 'SOLD') — there is no
-  // 'WITHDRAWN' value to write. Persisting a withdrawal needs a schema
-  // change (new migration), which is out of scope for this issue.
-  throw new AppError(
-    409,
-    'Withdrawn lots are not supported by the current schema: lot_status has no WITHDRAWN value (needs a migration)',
-  );
-}

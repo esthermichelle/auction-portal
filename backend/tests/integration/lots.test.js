@@ -8,7 +8,6 @@ import { resetDatabase } from '../helpers/db.js';
 import {
   createAdmin,
   createBidder,
-  createListing,
   createSeller,
   createStorageSite,
 } from '../helpers/factories.js';
@@ -337,7 +336,7 @@ describe('lots and items (#56)', () => {
     expect(missing.status).toBe(404);
   });
 
-  it('guards withdrawal: listed lots and the missing WITHDRAWN status', async () => {
+  it('does not expose a withdraw endpoint (no WITHDRAWN lot_status yet)', async () => {
     const { seller, yardId, bodyId } = await seededActors();
     const auth = `Bearer ${tokenFor(seller)}`;
 
@@ -351,20 +350,7 @@ describe('lots and items (#56)', () => {
       .post(`/api/lots/${lotId}/withdraw`)
       .set('Authorization', auth)
       .send({});
-    expect(withdraw.status).toBe(409);
-    expect(withdraw.body.error).toContain('WITHDRAWN');
-
-    // A lot with a live listing cannot be withdrawn either.
-    await createListing({ lotId });
-    await pool.query(`UPDATE lot SET lot_status = 'LISTED' WHERE lot_id = $1`, [
-      lotId,
-    ]);
-    const listedWithdraw = await request(app)
-      .post(`/api/lots/${lotId}/withdraw`)
-      .set('Authorization', auth)
-      .send({});
-    expect(listedWithdraw.status).toBe(409);
-    expect(listedWithdraw.body.error).toContain('available');
+    expect(withdraw.status).toBe(404);
   });
 
   it('serves reference data: readable by authenticated users, writable by admins', async () => {
