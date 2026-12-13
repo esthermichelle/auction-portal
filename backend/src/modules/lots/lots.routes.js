@@ -3,10 +3,7 @@ import { z } from 'zod';
 import { authenticate, requireRole } from '../../middlewares/auth.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
 import * as controller from './lots.controller.js';
-
-const idParams = z.object({
-  id: z.coerce.number().int().positive(),
-});
+import { idParams } from './idParam.js';
 
 export const lotsRouter = Router();
 

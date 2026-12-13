@@ -267,6 +267,11 @@ describe('lots and items (#56)', () => {
       .get('/api/lots/999999')
       .set('Authorization', asBidder);
     expect(missing.status).toBe(404);
+
+    const overflow = await request(app)
+      .get('/api/lots/99999999999')
+      .set('Authorization', asBidder);
+    expect(overflow.status).toBe(400);
   });
 
   it('updates only description/photo_url on an item', async () => {
