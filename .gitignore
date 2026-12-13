@@ -8,5 +8,5 @@ dist/
 .DS_Store
 .vscode/
 coverage/
-.DS_Store
 Thumbs.db
+backend/tests/
