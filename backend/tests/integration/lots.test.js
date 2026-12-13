@@ -276,6 +276,31 @@ describe('lots and items (#56)', () => {
       .send({ lot_status: 'SOLD' });
     expect(forbidden.status).toBe(400);
 
+    // Mixed body (allowed + unknown field) is rejected as a whole and
+    // nothing is written to the database.
+    const mixed = await request(app)
+      .patch(`/api/items/${itemId}`)
+      .set('Authorization', auth)
+      .send({ description: 'Should not be saved', item_status: 'SOLD' });
+    expect(mixed.status).toBe(400);
+    const { rows: afterMixed } = await pool.query(
+      `SELECT description FROM item WHERE item_id = $1`,
+      [itemId],
+    );
+    expect(afterMixed[0].description).toBe('Updated description');
+
+    const unknownOnly = await request(app)
+      .patch(`/api/items/${itemId}`)
+      .set('Authorization', auth)
+      .send({ item_status: 'SOLD' });
+    expect(unknownOnly.status).toBe(400);
+
+    const emptyBody = await request(app)
+      .patch(`/api/items/${itemId}`)
+      .set('Authorization', auth)
+      .send({});
+    expect(emptyBody.status).toBe(400);
+
     const bidderPatch = await request(app)
       .patch(`/api/items/${itemId}`)
       .set('Authorization', `Bearer ${tokenFor(await createBidder())}`)

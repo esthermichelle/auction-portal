@@ -403,6 +403,20 @@ export async function updateItem(itemId, patch) {
     ]);
   }
 
+  const allowed = ['description', 'photo_url'];
+  const unknown = Object.keys(patch).filter(
+    (key) => !allowed.includes(key),
+  );
+  if (unknown.length > 0) {
+    throw badRequest(
+      'Validation failed',
+      unknown.map((key) => ({
+        path: key,
+        message: `Unknown field: ${key}. Only ${allowed.join(' and ')} can be updated`,
+      })),
+    );
+  }
+
   if (patch.description !== undefined) {
     if (typeof patch.description !== 'string' || !patch.description.trim()) {
       details.push({
@@ -428,7 +442,12 @@ export async function updateItem(itemId, patch) {
     throw badRequest('Validation failed', details);
   }
   if (Object.keys(fields).length === 0) {
-    throw badRequest('Only description and photo_url can be updated');
+    throw badRequest('Validation failed', [
+      {
+        path: 'body',
+        message: 'Provide description and/or photo_url to update',
+      },
+    ]);
   }
 
   try {
