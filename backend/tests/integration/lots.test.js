@@ -268,8 +268,17 @@ describe('lots and items (#56)', () => {
       .set('Authorization', asBidder);
     expect(missing.status).toBe(404);
 
-    const overflow = await request(app)
+    // Ids are BIGINT: beyond int4 but within the safe-integer range the
+    // id is simply not found (404), not a validation error.
+    const bigButValid = await request(app)
       .get('/api/lots/99999999999')
+      .set('Authorization', asBidder);
+    expect(bigButValid.status).toBe(404);
+
+    // Above Number.MAX_SAFE_INTEGER a JS number cannot represent the id
+    // exactly, so validation rejects it with 400.
+    const overflow = await request(app)
+      .get('/api/lots/9007199254740992')
       .set('Authorization', asBidder);
     expect(overflow.status).toBe(400);
   });
