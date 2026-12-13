@@ -18,7 +18,10 @@ const envSchema = z.object({
         value.startsWith('postgres://') || value.startsWith('postgresql://'),
       'DATABASE_URL must start with postgres:// or postgresql://',
     ),
+  JWT_SECRET: z.string().trim().min(1).optional(),
 });
+
+const DEV_JWT_SECRET = 'dev-insecure-jwt-secret-change-me';
 
 const parsed = envSchema.safeParse(process.env);
 
@@ -29,9 +32,14 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration: ${details}`);
 }
 
+if (parsed.data.NODE_ENV === 'production' && !parsed.data.JWT_SECRET) {
+  throw new Error('JWT_SECRET is required in production');
+}
+
 //freeze makes it read only
 export const env = Object.freeze({
   nodeEnv: parsed.data.NODE_ENV,
   port: parsed.data.PORT,
   databaseUrl: parsed.data.DATABASE_URL,
+  jwtSecret: parsed.data.JWT_SECRET ?? DEV_JWT_SECRET,
 });
