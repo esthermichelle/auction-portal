@@ -35,3 +35,20 @@ Frontend: put the Vite app in `frontend/` (`npm create vite@latest frontend -- -
 1. Never push to `main`. Branch: `feature/<module>-<short-name>`.
 2. Open a Pull Request; at least one teammate reviews before merge.
 3. Change the schema by editing `001_init.sql` only until the first release; after that add `003_*.sql` migrations.
+
+## Seed Initial Users
+After applying the database migrations, configure these variables in `backend/.env`:
+
+- `SEED_ADMIN_PASSWORD`
+- `SEED_SELLER_PASSWORD`
+- `SEED_BIDDER_PASSWORD`
+
+Use development-only passwords. Never commit real credentials.
+
+From the repository root, run:
+
+```bash
+node backend/scripts/seed.js
+```
+
+The script creates one admin, one seller, two individual bidders, and one dealer bidder. Running it multiple times does not duplicate users.
