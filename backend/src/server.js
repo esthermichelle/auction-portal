@@ -13,6 +13,8 @@ async function shutdown(reason, exitCode = 0) {
 
   console.log(`Shutting down server (${reason})...`);
 
+  // Force-exit if open connections stall shutdown, without keeping Node alive
+  // once HTTP and DB cleanup finish early.
   const forceExitTimer = setTimeout(() => {
     console.error('Forced shutdown after timeout.');
     process.exit(1);
