@@ -328,6 +328,19 @@ export async function createLot(payload) {
 
   try {
     return await withTransaction(async (client) => {
+      // Stop-gap until car.chassis_number gets a UNIQUE constraint: serialise
+      // concurrent creations per chassis number with transaction advisory locks.
+      const chassisNumbers = [
+        ...new Set(
+          items
+            .filter((item) => item.car)
+            .map((item) => item.car.chassisNumber),
+        ),
+      ].sort();
+      for (const chassis of chassisNumbers) {
+        await repo.lockChassisNumber(client, chassis);
+      }
+
       for (const item of items) {
         if (item.car) {
           const exists = await repo.chassisNumberExists(

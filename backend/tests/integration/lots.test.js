@@ -203,6 +203,29 @@ describe('lots and items (#56)', () => {
     expect(badYard.status).toBe(400);
   });
 
+  it('serialises concurrent creations with the same chassis_number', async () => {
+    const { seller, yardId, bodyId } = await seededActors();
+    const auth = `Bearer ${tokenFor(seller)}`;
+    const payload = {
+      lot_type: 'SINGLE',
+      items: [carItem(yardId, bodyId, 'CH-RACE')],
+    };
+
+    const [first, second] = await Promise.all([
+      request(app).post('/api/lots').set('Authorization', auth).send(payload),
+      request(app).post('/api/lots').set('Authorization', auth).send(payload),
+    ]);
+
+    const statuses = [first.status, second.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM car WHERE chassis_number = $1`,
+      ['CH-RACE'],
+    );
+    expect(rows[0].count).toBe(1);
+  });
+
   it('lists lots with an optional status filter and reads one lot in detail', async () => {
     const { seller, bidder, yardId, bodyId } = await seededActors();
 

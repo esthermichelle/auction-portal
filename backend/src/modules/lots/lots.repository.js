@@ -125,6 +125,12 @@ export async function findItemById(dbOrClient, itemId) {
   return rows[0] ?? null;
 }
 
+export async function lockChassisNumber(client, chassisNumber) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+    chassisNumber,
+  ]);
+}
+
 export async function chassisNumberExists(dbOrClient, chassisNumber) {
   const db = dbOrClient ?? pool;
   const { rows } = await db.query(
