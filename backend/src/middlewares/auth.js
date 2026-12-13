@@ -24,7 +24,7 @@ export function authenticate(req, _res, next) {
 
   let payload;
   try {
-    payload = jwt.verify(token, env.jwtSecret);
+    payload = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
   } catch {
     next(new AppError(401, 'Invalid or expired token'));
     return;
