@@ -2,6 +2,7 @@ import { env } from '../config/env.js';
 import { AppError } from '../errors/AppError.js';
 import * as authRepository from '../modules/auth/auth.repository.js';
 import {
+  canHaveSession,
   clearSessionCookie,
   getSessionCookieName,
   parseSessionCookie,
@@ -44,7 +45,8 @@ export async function authenticate(req, res, next) {
   }
 
   // Reject SUSPENDED/BANNED users immediately even if a session row still exists.
-  if (record.user.accountStatus !== 'ACTIVE') {
+  // DEFAULTED users retain read-only sessions; mutation routes guard with requireActiveAccount.
+  if (!canHaveSession(record.user.accountStatus)) {
     clearSessionCookie(res, { nodeEnv: config.nodeEnv });
     throw new AppError(403, 'Account is not active. Please contact support.');
   }
