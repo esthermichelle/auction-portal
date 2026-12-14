@@ -8,7 +8,7 @@ import {
   verifyDummyPassword,
   verifyPassword,
 } from './password.utils.js';
-import { generateSessionTokens } from './session.utils.js';
+import { canHaveSession, generateSessionTokens } from './session.utils.js';
 
 function persistSession(tokens, userId, absoluteTimeoutHours, client) {
   return authRepository.createSession(
@@ -131,10 +131,6 @@ export async function registerBidder(
   }
 }
 
-/**
- * Authenticates any role (ADMIN, SELLER, BIDDER) with timing-safe password
- * verification and a freshly issued session.
- */
 export async function login(
   { email, password },
   { absoluteTimeoutHours = env.sessionAbsoluteTimeoutHours } = {},
@@ -152,8 +148,9 @@ export async function login(
     throw new AppError(401, 'Invalid email or password');
   }
 
-  // Check account status
-  if (found.user.accountStatus !== 'ACTIVE') {
+  // Check account status only after the password matches so status is never leaked.
+  // DEFAULTED accounts keep a read-only login session; SUSPENDED and BANNED do not.
+  if (!canHaveSession(found.user.accountStatus)) {
     console.warn('[auth] Login rejected for inactive account');
     throw new AppError(403, 'Account is not active. Please contact support.');
   }

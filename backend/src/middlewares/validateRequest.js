@@ -1,6 +1,9 @@
 import { AppError } from '../errors/AppError.js';
 
 const REQUEST_PARTS = ['params', 'query', 'body'];
+//params => router params => ex /:id
+//query => query parameters => ?key=value
+//in express 5 req.query is immutable
 
 export function validateRequest(schemas) {
   if (!schemas || typeof schemas !== 'object') {
@@ -41,3 +44,9 @@ export function validateRequest(schemas) {
     next();
   };
 }
+
+//validated starts empty {}
+//then takes a key "part" => = {[part]: result.data}
+//but notice part is 'params'/ 'query'/ 'body' at runtime
+//so we later for ex use: req.validated.body to access the body
+//or req.validated.query to access query parameters
