@@ -7,6 +7,7 @@ import { verifyDatabaseConnection } from './db/pool.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { notFoundHandler } from './middlewares/notFoundHandler.js';
 import { createRateLimiters } from './middlewares/rateLimiters.js';
+import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 
 export function createApp({
@@ -59,6 +60,7 @@ export function createApp({
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/audit-logs', auditRouter);
 
   if (typeof registerRoutes === 'function') {
     registerRoutes(app);
