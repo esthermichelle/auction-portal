@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import { env } from '../../config/env.js';
 
+// DEFAULTED accounts keep a read-only session (mutations are blocked by
+// requireActiveAccount); SUSPENDED and BANNED accounts can never hold one.
+const SESSION_ELIGIBLE_ACCOUNT_STATUSES = new Set(['ACTIVE', 'DEFAULTED']);
+
+export function canHaveSession(accountStatus) {
+  return SESSION_ELIGIBLE_ACCOUNT_STATUSES.has(accountStatus);
+}
+
 export function getSessionCookieName(nodeEnv = env.nodeEnv) {
   return nodeEnv === 'production' ? '__Host-sid' : 'sid';
 }
@@ -18,12 +26,10 @@ export function hashSessionSecret(secret) {
   return crypto.createHash('sha256').update(secret).digest();
 }
 
-/**
- * Generates an OWASP id.secret opaque session token pair plus a per-session
- * CSRF synchronizer token. The cookie carries `<sessionId>.<secret>`, while
- * PostgreSQL stores only `sessionId` and the SHA-256 `secretHash` (`Buffer`)
- * so a read-only DB leak cannot hijack live sessions.
- */
+// Generates an OWASP id.secret opaque session token pair plus a per-session
+// CSRF synchronizer token. The cookie carries `<sessionId>.<secret>`, while
+// PostgreSQL stores only `sessionId` and the SHA-256 `secretHash` (`Buffer`)
+// so a read-only DB leak cannot hijack live sessions.
 export function generateSessionTokens() {
   const sessionId = crypto.randomBytes(16).toString('base64url');
   const secret = crypto.randomBytes(24).toString('base64url');

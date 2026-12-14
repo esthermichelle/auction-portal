@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middlewares/authenticate.js';
+import { requireActiveAccount } from '../../middlewares/requireActiveAccount.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
 import { verifyCsrf } from '../../middlewares/verifyCsrf.js';
 import { verifyOriginAndContentType } from '../../middlewares/verifyOriginAndContentType.js';
@@ -63,6 +64,7 @@ authRouter.post(
 authRouter.post(
   '/change-password',
   authenticate,
+  requireActiveAccount,
   verifyCsrf,
   applyRateLimiter('changePassword'),
   validateRequest({ body: changePasswordBodySchema }),
