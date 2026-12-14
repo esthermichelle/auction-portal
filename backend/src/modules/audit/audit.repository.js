@@ -1,5 +1,5 @@
+import { AUDIT_LOG_TYPES } from '../../config/constants.js';
 import { pool } from '../../db/pool.js';
-import { AUDIT_LOG_TYPES } from './audit.constants.js';
 
 const AUDIT_LOG_SELECT_FROM = `
   SELECT

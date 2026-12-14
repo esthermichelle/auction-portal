@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import {
+  AUDIT_ACTION_TYPE_VALUES,
+  AUDIT_ACTOR_TYPE_VALUES,
+  AUDIT_LOG_TYPE_VALUES,
+} from '../../config/constants.js';
+import {
   idField,
   isoTimestampField,
   paginationQuerySchema,
 } from '../../utils/common.schema.js';
-import {
-  AUDIT_ACTION_TYPE_VALUES,
-  AUDIT_ACTOR_TYPE_VALUES,
-  AUDIT_LOG_TYPE_VALUES,
-} from './audit.constants.js';
 
 //GET /api/audit-logs/:logId
 export const auditLogIdParamsSchema = z

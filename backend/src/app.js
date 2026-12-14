@@ -9,6 +9,7 @@ import { notFoundHandler } from './middlewares/notFoundHandler.js';
 import { createRateLimiters } from './middlewares/rateLimiters.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { usersRouter } from './modules/users/users.routes.js';
 
 export function createApp({
   config = env,
@@ -61,6 +62,7 @@ export function createApp({
 
   app.use('/api/auth', authRouter);
   app.use('/api/audit-logs', auditRouter);
+  app.use('/api/users', usersRouter);
 
   if (typeof registerRoutes === 'function') {
     registerRoutes(app);

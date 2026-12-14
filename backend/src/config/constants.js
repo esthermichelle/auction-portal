@@ -1,9 +1,50 @@
+// --- Users & Bidders ---
+
+export const USER_ROLES = Object.freeze({
+  ADMIN: 'ADMIN',
+  SELLER: 'SELLER',
+  BIDDER: 'BIDDER',
+});
+
+export const BIDDER_TYPES = Object.freeze({
+  INDIVIDUAL: 'INDIVIDUAL',
+  DEALER: 'DEALER',
+});
+
+export const USER_ACCOUNT_STATUSES = Object.freeze({
+  ACTIVE: 'ACTIVE',
+  SUSPENDED: 'SUSPENDED',
+  BANNED: 'BANNED',
+  DEFAULTED: 'DEFAULTED',
+});
+
+export const USER_ACCOUNT_STATUS_VALUES = Object.freeze(
+  Object.values(USER_ACCOUNT_STATUSES),
+);
+
+// --- Auction Sessions ---
+
+export const SESSION_STATUSES = Object.freeze({
+  DRAFT: 'DRAFT',
+  PENDING_APPROVAL: 'PENDING_APPROVAL',
+  SCHEDULED: 'SCHEDULED',
+  LIVE: 'LIVE',
+  SUSPENDED: 'SUSPENDED',
+  CLOSED: 'CLOSED',
+  CANCELLED: 'CANCELLED',
+});
+
+export const SESSION_STATUS_VALUES = Object.freeze(
+  Object.values(SESSION_STATUSES),
+);
+
+// --- Audit Logs ---
+
 export const AUDIT_LOG_TYPES = Object.freeze({
   USER: 'USER',
   SESSION: 'SESSION',
 });
 
-//['USER', 'SESSION']
 export const AUDIT_LOG_TYPE_VALUES = Object.freeze(
   Object.values(AUDIT_LOG_TYPES),
 );
@@ -17,7 +58,7 @@ export const AUDIT_ACTOR_TYPE_VALUES = Object.freeze(
   Object.values(AUDIT_ACTOR_TYPES),
 );
 
-// explicit USER_LOG action types across Phases 1-8.
+// Explicit USER_LOG action types across Phases 1-8.
 export const USER_AUDIT_ACTIONS = Object.freeze({
   BOOTSTRAP_ADMIN: 'BOOTSTRAP_ADMIN',
   CREATE_ADMIN: 'CREATE_ADMIN',
@@ -38,7 +79,7 @@ export const USER_AUDIT_ACTION_VALUES = Object.freeze(
   Object.values(USER_AUDIT_ACTIONS),
 );
 
-// explicit SESSION_LOG action types across Phases 3-7.
+// Explicit SESSION_LOG action types across Phases 3-7.
 export const SESSION_AUDIT_ACTIONS = Object.freeze({
   APPROVE_SESSION: 'APPROVE_SESSION',
   RETURN_SESSION_TO_DRAFT: 'RETURN_SESSION_TO_DRAFT',
@@ -57,21 +98,4 @@ export const SESSION_AUDIT_ACTION_VALUES = Object.freeze(
 export const AUDIT_ACTION_TYPE_VALUES = Object.freeze([
   ...USER_AUDIT_ACTION_VALUES,
   ...SESSION_AUDIT_ACTION_VALUES,
-]);
-
-export const USER_ACCOUNT_STATUS_VALUES = Object.freeze([
-  'ACTIVE',
-  'SUSPENDED',
-  'BANNED',
-  'DEFAULTED',
-]);
-
-export const SESSION_STATUS_VALUES = Object.freeze([
-  'DRAFT',
-  'PENDING_APPROVAL',
-  'SCHEDULED',
-  'LIVE',
-  'SUSPENDED',
-  'CLOSED',
-  'CANCELLED',
 ]);

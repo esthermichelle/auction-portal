@@ -1,5 +1,3 @@
-import { AppError } from '../../errors/AppError.js';
-import { buildPaginationMeta } from '../../utils/common.schema.js';
 import {
   AUDIT_ACTOR_TYPES,
   AUDIT_ACTOR_TYPE_VALUES,
@@ -7,7 +5,9 @@ import {
   SESSION_STATUS_VALUES,
   USER_ACCOUNT_STATUS_VALUES,
   USER_AUDIT_ACTION_VALUES,
-} from './audit.constants.js';
+} from '../../config/constants.js';
+import { AppError } from '../../errors/AppError.js';
+import { buildPaginationMeta } from '../../utils/common.schema.js';
 import * as auditRepository from './audit.repository.js';
 
 function isNullish(value) {
