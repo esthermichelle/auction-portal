@@ -2,36 +2,26 @@ import { app } from './app.js';
 import { env } from './config/env.js';
 import { pool, verifyDatabaseConnection } from './db/pool.js';
 
-import { startSessionOpeningWorker } from './modules/sessions/sessions.scheduler.js';
-
 let server;
-let stopOpeningWorker;
 let isShuttingDown = false;
 
 async function shutdown(reason, exitCode = 0) {
   if (isShuttingDown) {
     return;
   }
-
   isShuttingDown = true;
 
   console.log(`Shutting down server (${reason})...`);
 
-  // Force-exit if open connections stall shutdown.
+  // Force-exit if open connections stall shutdown, without keeping Node alive
+  // once HTTP and DB cleanup finish early.
   const forceExitTimer = setTimeout(() => {
     console.error('Forced shutdown after timeout.');
     process.exit(1);
   }, 10_000);
-
   forceExitTimer.unref();
 
   try {
-    // Stop the scheduler and wait for its current operation.
-    if (stopOpeningWorker) {
-      await stopOpeningWorker();
-    }
-
-    // Stop accepting HTTP connections.
     if (server) {
       await new Promise((resolve, reject) => {
         server.close((err) => {
@@ -39,17 +29,12 @@ async function shutdown(reason, exitCode = 0) {
             reject(err);
             return;
           }
-
           resolve();
         });
       });
     }
-
-    // Close database connections.
     await pool.end();
-
     clearTimeout(forceExitTimer);
-
     process.exit(exitCode);
   } catch (err) {
     console.error('Error during shutdown:', err);
@@ -77,22 +62,10 @@ process.on('uncaughtException', (err) => {
 
 async function start() {
   await verifyDatabaseConnection();
-
   console.log('PostgreSQL connection pool verified.');
-
-  if (isShuttingDown) {
-    return;
-  }
 
   server = app.listen(env.port, () => {
     console.log(`Server listening on port ${env.port} (${env.nodeEnv})`);
-
-    // Do not run background jobs during tests.
-    if (env.nodeEnv !== 'test' && !isShuttingDown) {
-      stopOpeningWorker = startSessionOpeningWorker();
-
-      console.log('Automatic session opening worker started.');
-    }
   });
 
   server.on('error', (err) => {
@@ -105,16 +78,10 @@ try {
   await start();
 } catch (err) {
   console.error('Failed to start server:', err);
-
   try {
-    if (stopOpeningWorker) {
-      await stopOpeningWorker();
-    }
-
     await pool.end();
   } catch (poolErr) {
     console.error('Failed to close PostgreSQL pool:', poolErr);
   }
-
   process.exit(1);
 }

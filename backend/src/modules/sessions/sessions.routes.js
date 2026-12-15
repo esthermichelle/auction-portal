@@ -1,16 +1,16 @@
 import { Router } from 'express';
-
 import { authenticate } from '../../middlewares/authenticate.js';
 import { requireRole } from '../../middlewares/requireRole.js';
+import { requireActiveAccount } from '../../middlewares/requireActiveAccount.js';
 import { verifyCsrf } from '../../middlewares/verifyCsrf.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
-
+import { paginationQuerySchema } from '../../utils/common.schema.js';
 import {
   createSessionSchema,
   sessionParamsSchema,
   addListingSchema,
+  cancelSessionSchema,
 } from './sessions.schema.js';
-
 import {
   createSession,
   createListing,
@@ -25,67 +25,59 @@ import {
 
 export const sessionsRouter = Router();
 
-// Seller: create a draft session
 sessionsRouter.post(
   '/',
   authenticate,
   requireRole('SELLER'),
+  requireActiveAccount,
   verifyCsrf,
   validateRequest({ body: createSessionSchema }),
   createSession,
 );
-
-// Seller: add a listing to a draft
 sessionsRouter.post(
   '/:id/listings',
   authenticate,
   requireRole('SELLER'),
+  requireActiveAccount,
   verifyCsrf,
-  validateRequest({
-    params: sessionParamsSchema,
-    body: addListingSchema,
-  }),
+  validateRequest({ params: sessionParamsSchema, body: addListingSchema }),
   createListing,
 );
-
-// Seller: submit session for approval
 sessionsRouter.post(
   '/:id/submit',
   authenticate,
   requireRole('SELLER'),
+  requireActiveAccount,
   verifyCsrf,
   validateRequest({ params: sessionParamsSchema }),
   submitSession,
 );
-
-// Admin: approve session
 sessionsRouter.post(
   '/:id/approve',
   authenticate,
   requireRole('ADMIN'),
+  requireActiveAccount,
   verifyCsrf,
   validateRequest({ params: sessionParamsSchema }),
   approveSession,
 );
-
-// Admin: cancel session
 sessionsRouter.post(
   '/:id/cancel',
   authenticate,
   requireRole('ADMIN'),
+  requireActiveAccount,
   verifyCsrf,
-  validateRequest({ params: sessionParamsSchema }),
+  validateRequest({ params: sessionParamsSchema, body: cancelSessionSchema }),
   cancelSession,
 );
 
-// Protected management routes
 sessionsRouter.get(
   '/manage',
   authenticate,
   requireRole('SELLER', 'ADMIN'),
+  validateRequest({ query: paginationQuerySchema }),
   getManagementSessions,
 );
-
 sessionsRouter.get(
   '/manage/:id',
   authenticate,
@@ -93,10 +85,11 @@ sessionsRouter.get(
   validateRequest({ params: sessionParamsSchema }),
   getManagementSessionDetails,
 );
-
-// Public routes
-sessionsRouter.get('/', getSessions);
-
+sessionsRouter.get(
+  '/',
+  validateRequest({ query: paginationQuerySchema }),
+  getSessions,
+);
 sessionsRouter.get(
   '/:id',
   validateRequest({ params: sessionParamsSchema }),

@@ -48,6 +48,12 @@ export const SESSION_STATUSES = Object.freeze({
 export const SESSION_STATUS_VALUES = Object.freeze(
   Object.values(SESSION_STATUSES),
 );
+export const SESSION_TYPES = Object.freeze({
+  SINGLE_VEHICLES: 'SINGLE_VEHICLES',
+  BULK_AND_SCRAP: 'BULK_AND_SCRAP',
+});
+
+export const SESSION_TYPE_VALUES = Object.freeze(Object.values(SESSION_TYPES));
 
 // --- Audit Logs ---
 
