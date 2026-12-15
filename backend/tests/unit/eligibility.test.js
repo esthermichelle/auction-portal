@@ -1,38 +1,48 @@
-import { describe, it, expect, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
-vi.mock('../../src/db/pool.js', () => ({
-  pool: {
-    query: vi.fn(),
-  },
-}));
+vi.mock(
+  '../../src/modules/participations/participations.repository.js',
+  () => ({
+    findEligibilityContext: vi.fn(),
+  }),
+);
 
-import { pool } from '../../src/db/pool.js';
-import { checkEligibility } from '../../src/services/eligibility.service.js';
+import { findEligibilityContext } from '../../src/modules/participations/participations.repository.js';
+import { checkEligibility } from '../../src/modules/participations/participations.service.js';
 
-// Reusable mock database client
-function createMockClient(overrides = {}) {
-  return {
-    query: vi.fn().mockResolvedValue({
-      rows: [
-        {
-          account_status: 'ACTIVE',
-          verification_status: 'VERIFIED',
-          bidder_type: 'INDIVIDUAL',
-          session_id: '1',
-          tax_card_valid: null,
-          ...overrides,
-        },
-      ],
-    }),
-  };
+function mockBidder(overrides = {}) {
+  findEligibilityContext.mockResolvedValueOnce({
+    accountStatus: 'ACTIVE',
+    verificationStatus: 'VERIFIED',
+    bidderType: 'INDIVIDUAL',
+    sessionId: '1',
+    taxCardExpiryDate: null,
+    ...overrides,
+  });
 }
 
 describe('checkEligibility', () => {
-  // Test 1: Eligible individual bidder
-  it('allows an active and verified individual bidder', async () => {
-    const client = createMockClient();
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T23:30:00Z'));
+  });
 
-    const result = await checkEligibility(28, 1, client);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('allows an active and verified individual bidder', async () => {
+    mockBidder();
+
+    const result = await checkEligibility(28, 1);
 
     expect(result).toEqual({
       eligible: true,
@@ -40,15 +50,12 @@ describe('checkEligibility', () => {
     });
   });
 
-  // Tests 2-3: Invalid account status
-  it.each(['SUSPENDED', 'BANNED'])(
+  it.each(['SUSPENDED', 'BANNED', 'DEFAULTED'])(
     'rejects an account with status %s',
-    async (status) => {
-      const client = createMockClient({
-        account_status: status,
-      });
+    async (accountStatus) => {
+      mockBidder({ accountStatus });
 
-      const result = await checkEligibility(28, 1, client);
+      const result = await checkEligibility(28, 1);
 
       expect(result).toEqual({
         eligible: false,
@@ -57,15 +64,12 @@ describe('checkEligibility', () => {
     },
   );
 
-  // Tests 4-5: Invalid verification status
   it.each(['PENDING', 'REJECTED'])(
     'rejects a bidder with verification status %s',
-    async (status) => {
-      const client = createMockClient({
-        verification_status: status,
-      });
+    async (verificationStatus) => {
+      mockBidder({ verificationStatus });
 
-      const result = await checkEligibility(28, 1, client);
+      const result = await checkEligibility(28, 1);
 
       expect(result).toEqual({
         eligible: false,
@@ -74,15 +78,14 @@ describe('checkEligibility', () => {
     },
   );
 
-  // Test 6: Expired dealer verification
   it('rejects a dealer with expired verification', async () => {
-    const client = createMockClient({
-      bidder_type: 'DEALER',
-      verification_status: 'EXPIRED',
-      tax_card_valid: true,
+    mockBidder({
+      bidderType: 'DEALER',
+      verificationStatus: 'EXPIRED',
+      taxCardExpiryDate: '2026-06-16',
     });
 
-    const result = await checkEligibility(28, 1, client);
+    const result = await checkEligibility(28, 1);
 
     expect(result).toEqual({
       eligible: false,
@@ -90,69 +93,64 @@ describe('checkEligibility', () => {
     });
   });
 
-  // Test 7: Eligible dealer
-  it('allows a dealer with a valid tax card', async () => {
-    const client = createMockClient({
-      bidder_type: 'DEALER',
-      tax_card_valid: true,
-    });
-
-    const result = await checkEligibility(28, 1, client);
-
-    expect(result).toEqual({
-      eligible: true,
-      reasons: [],
-    });
-  });
-
-  // Tests 8-9: Invalid or missing tax card
-  it.each([false, null])(
-    'rejects a dealer when tax_card_valid is %s',
-    async (taxCardValid) => {
-      const client = createMockClient({
-        bidder_type: 'DEALER',
-        tax_card_valid: taxCardValid,
+  it.each(['2026-06-15', '2026-06-16'])(
+    'allows a dealer whose tax card expires on %s',
+    async (taxCardExpiryDate) => {
+      mockBidder({
+        bidderType: 'DEALER',
+        taxCardExpiryDate,
       });
 
-      const result = await checkEligibility(28, 1, client);
+      const result = await checkEligibility(28, 1);
 
       expect(result).toEqual({
-        eligible: false,
-        reasons: ['Tax card must expire after the auction session ends'],
+        eligible: true,
+        reasons: [],
       });
     },
   );
 
-  // Test 10: Multiple failed conditions
+  it.each(['2026-06-14', null])(
+    'rejects a dealer whose tax card expiry is %s',
+    async (taxCardExpiryDate) => {
+      mockBidder({
+        bidderType: 'DEALER',
+        taxCardExpiryDate,
+      });
+
+      const result = await checkEligibility(28, 1);
+
+      expect(result).toEqual({
+        eligible: false,
+        reasons: ['Dealer tax card has expired'],
+      });
+    },
+  );
+
   it('returns all eligibility failure reasons', async () => {
-    const client = createMockClient({
-      account_status: 'SUSPENDED',
-      verification_status: 'PENDING',
-      bidder_type: 'DEALER',
-      tax_card_valid: false,
+    mockBidder({
+      accountStatus: 'DEFAULTED',
+      verificationStatus: 'EXPIRED',
+      bidderType: 'DEALER',
+      taxCardExpiryDate: '2026-06-14',
     });
 
-    const result = await checkEligibility(28, 1, client);
+    const result = await checkEligibility(28, 1);
 
     expect(result).toEqual({
       eligible: false,
       reasons: [
         'Account is not active',
         'Bidder is not verified',
-        'Tax card must expire after the auction session ends',
+        'Dealer tax card has expired',
       ],
     });
   });
 
-  // Test 11: Bidder does not exist
   it('rejects a nonexistent bidder', async () => {
-    const client = {
-      query: vi.fn().mockResolvedValue({
-        rows: [],
-      }),
-    };
+    findEligibilityContext.mockResolvedValueOnce(null);
 
-    const result = await checkEligibility(999, 1, client);
+    const result = await checkEligibility(999, 1);
 
     expect(result).toEqual({
       eligible: false,
@@ -160,13 +158,10 @@ describe('checkEligibility', () => {
     });
   });
 
-  // Test 12: Auction session does not exist
   it('rejects a nonexistent auction session', async () => {
-    const client = createMockClient({
-      session_id: null,
-    });
+    mockBidder({ sessionId: null });
 
-    const result = await checkEligibility(28, 999, client);
+    const result = await checkEligibility(28, 999);
 
     expect(result).toEqual({
       eligible: false,
@@ -174,27 +169,29 @@ describe('checkEligibility', () => {
     });
   });
 
-  // Test 13: Default database pool
-  it('uses the default pool when no client is provided', async () => {
-    pool.query.mockResolvedValueOnce({
-      rows: [
-        {
-          account_status: 'ACTIVE',
-          verification_status: 'VERIFIED',
-          bidder_type: 'INDIVIDUAL',
-          session_id: '1',
-          tax_card_valid: null,
-        },
-      ],
-    });
+  it('calls the repository without an explicit client', async () => {
+    mockBidder();
 
-    const result = await checkEligibility(28, 1);
+    await checkEligibility(28, 1);
 
-    expect(pool.query).toHaveBeenCalledWith(expect.any(String), [28, 1]);
+    expect(findEligibilityContext).toHaveBeenCalledExactlyOnceWith(
+      28,
+      1,
+      undefined,
+    );
+  });
 
-    expect(result).toEqual({
-      eligible: true,
-      reasons: [],
-    });
+  it('passes the supplied transaction client to the repository', async () => {
+    mockBidder();
+
+    const client = {};
+
+    await checkEligibility(28, 1, client);
+
+    expect(findEligibilityContext).toHaveBeenCalledExactlyOnceWith(
+      28,
+      1,
+      client,
+    );
   });
 });
