@@ -63,6 +63,52 @@ describe('PostgreSQL schema constraints and partial unique indexes', () => {
     ).resolves.toMatchObject({ rowCount: 1 });
   });
 
+  it('allows DEFAULTED users.account_status and rejects unknown statuses', async () => {
+    await expect(
+      createBidder({ accountStatus: 'DEFAULTED' }),
+    ).resolves.toMatchObject({ userRole: 'BIDDER' });
+
+    await expect(
+      createBidder({ accountStatus: 'FROZEN' }),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'ck_users_account_status',
+    });
+  });
+
+  it('allows DEFAULTED transitions in user_log and rejects unknown statuses', async () => {
+    const bidder = await createBidder();
+    const insertUserLog = async (previousStatus, newStatus) => {
+      const audit = await pool.query(
+        `INSERT INTO audit_log (log_type, actor_type, action_type, admin_id)
+         VALUES ('USER', 'SYSTEM', 'AUTO_DEFAULT_BIDDER', NULL)
+         RETURNING log_id`,
+      );
+      return pool.query(
+        `INSERT INTO user_log (
+           log_id, log_type, previous_account_status, new_account_status, target_user_id
+         )
+         VALUES ($1, 'USER', $2, $3, $4)`,
+        [audit.rows[0].log_id, previousStatus, newStatus, bidder.userId],
+      );
+    };
+
+    await expect(insertUserLog('ACTIVE', 'DEFAULTED')).resolves.toMatchObject({
+      rowCount: 1,
+    });
+    await expect(insertUserLog('DEFAULTED', 'ACTIVE')).resolves.toMatchObject({
+      rowCount: 1,
+    });
+    await expect(insertUserLog('ACTIVE', 'FROZEN')).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'ck_user_log_new_account_status',
+    });
+    await expect(insertUserLog('FROZEN', 'ACTIVE')).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'ck_user_log_previous_account_status',
+    });
+  });
+
   it('enforces ck_payment_target between DEPOSIT (session) and installments (listing)', async () => {
     const bidder = await createBidder();
     const session = await createSession();
@@ -213,5 +259,111 @@ describe('PostgreSQL schema constraints and partial unique indexes', () => {
         [bidder.userId, listing.listingId],
       ),
     ).resolves.toMatchObject({ rowCount: 1 });
+  });
+
+  it('enforces case-insensitive email uniqueness via uq_users_email_lower', async () => {
+    await createBidder({ email: 'CaseUser@Example.Test' });
+
+    await expect(
+      createBidder({ email: 'caseuser@example.test' }),
+    ).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'uq_users_email_lower',
+    });
+  });
+
+  it('enforces user_sessions primary key, foreign key, and expires_at > created_at check', async () => {
+    const bidder = await createBidder();
+    const secretHash = Buffer.alloc(32, 1);
+
+    await expect(
+      pool.query(
+        `INSERT INTO user_sessions (
+           session_id, secret_hash, csrf_token, user_id, created_at, expires_at
+         )
+         VALUES ('sess-equal', $1, 'csrf-1', $2, '2026-01-01T10:00:00Z', '2026-01-01T10:00:00Z')`,
+        [secretHash, bidder.userId],
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'ck_user_sessions_expires_after_created',
+    });
+
+    await expect(
+      pool.query(
+        `INSERT INTO user_sessions (
+           session_id, secret_hash, csrf_token, user_id, created_at, expires_at
+         )
+         VALUES ('sess-before', $1, 'csrf-1', $2, '2026-01-01T10:00:00Z', '2026-01-01T09:00:00Z')`,
+        [secretHash, bidder.userId],
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'ck_user_sessions_expires_after_created',
+    });
+
+    await expect(
+      pool.query(
+        `INSERT INTO user_sessions (
+           session_id, secret_hash, csrf_token, user_id, expires_at
+         )
+         VALUES ('sess-orphan', $1, 'csrf-1', 999999999, now() + interval '8 hours')`,
+        [secretHash],
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
+
+    await expect(
+      pool.query(
+        `INSERT INTO user_sessions (
+           session_id, secret_hash, csrf_token, user_id, expires_at
+         )
+         VALUES ('sess-valid', $1, 'csrf-1', $2, now() + interval '8 hours')`,
+        [secretHash, bidder.userId],
+      ),
+    ).resolves.toMatchObject({ rowCount: 1 });
+
+    await expect(
+      pool.query(
+        `INSERT INTO user_sessions (
+           session_id, secret_hash, csrf_token, user_id, expires_at
+         )
+         VALUES ('sess-valid', $1, 'csrf-2', $2, now() + interval '8 hours')`,
+        [secretHash, bidder.userId],
+      ),
+    ).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('cascades deletion from users to user_sessions without touching other users', async () => {
+    const firstUser = await pool.query(
+      `INSERT INTO users (user_role, email, username, password)
+       VALUES ('BIDDER', 'cascade-one@example.test', 'cascade_1', 'hash')
+       RETURNING user_id`,
+    );
+    const secondUser = await pool.query(
+      `INSERT INTO users (user_role, email, username, password)
+       VALUES ('BIDDER', 'cascade-two@example.test', 'cascade_2', 'hash')
+       RETURNING user_id`,
+    );
+    const firstUserId = firstUser.rows[0].user_id;
+    const secondUserId = secondUser.rows[0].user_id;
+    const secretHash = Buffer.alloc(32, 2);
+
+    await pool.query(
+      `INSERT INTO user_sessions (session_id, secret_hash, csrf_token, user_id, expires_at)
+       VALUES
+         ('sess-u1-a', $1, 'csrf-a', $2, now() + interval '8 hours'),
+         ('sess-u1-b', $1, 'csrf-b', $2, now() + interval '8 hours'),
+         ('sess-u2-a', $1, 'csrf-c', $3, now() + interval '8 hours')`,
+      [secretHash, firstUserId, secondUserId],
+    );
+
+    await pool.query(`DELETE FROM users WHERE user_id = $1`, [firstUserId]);
+
+    const remaining = await pool.query(
+      `SELECT session_id, user_id FROM user_sessions ORDER BY session_id`,
+    );
+    expect(remaining.rows).toEqual([
+      { session_id: 'sess-u2-a', user_id: secondUserId },
+    ]);
   });
 });

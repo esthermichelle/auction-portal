@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../src/errors/AppError.js';
-import { createErrorHandler } from '../../src/middlewares/errorHandler.js';
+import { errorHandler } from '../../src/middlewares/errorHandler.js';
 import { notFoundHandler } from '../../src/middlewares/notFoundHandler.js';
 
+function createMockReq(nodeEnv = 'production') {
+  return { app: { locals: { config: { nodeEnv } } } };
+}
+
 function createMockRes() {
-  const res = {
+  return {
     statusCode: null,
     body: null,
     status(code) {
@@ -16,10 +20,19 @@ function createMockRes() {
       return this;
     },
   };
-  return res;
 }
 
 describe('AppError, notFoundHandler, and errorHandler', () => {
+  let errorSpy;
+
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('constructs AppError as an operational Error with statusCode and optional details', () => {
     const err = new AppError(403, 'Forbidden');
 
@@ -45,26 +58,32 @@ describe('AppError, notFoundHandler, and errorHandler', () => {
   });
 
   it('returns operational 4xx errors without logging server errors', () => {
-    const logger = { error: vi.fn() };
-    const handler = createErrorHandler({ nodeEnv: 'production', logger });
     const res = createMockRes();
 
-    handler(new AppError(409, 'Email already exists'), {}, res, vi.fn());
+    errorHandler(
+      new AppError(409, 'Email already exists'),
+      createMockReq('production'),
+      res,
+      vi.fn(),
+    );
 
     expect(res.statusCode).toBe(409);
     expect(res.body).toEqual({ error: 'Email already exists' });
-    expect(logger.error).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('includes details for operational errors when provided', () => {
-    const logger = { error: vi.fn() };
-    const handler = createErrorHandler({ nodeEnv: 'production', logger });
     const res = createMockRes();
     const details = [
       { location: 'body', path: 'email', message: 'Invalid email' },
     ];
 
-    handler(new AppError(400, 'Validation failed', details), {}, res, vi.fn());
+    errorHandler(
+      new AppError(400, 'Validation failed', details),
+      createMockReq('production'),
+      res,
+      vi.fn(),
+    );
 
     expect(res.statusCode).toBe(400);
     expect(res.body).toEqual({
@@ -74,28 +93,52 @@ describe('AppError, notFoundHandler, and errorHandler', () => {
   });
 
   it('hides internal details on programming errors in production and logs them', () => {
-    const logger = { error: vi.fn() };
-    const handler = createErrorHandler({ nodeEnv: 'production', logger });
     const res = createMockRes();
     const err = new Error('Sensitive SQL connection detail');
 
-    handler(err, {}, res, vi.fn());
+    errorHandler(err, createMockReq('production'), res, vi.fn());
 
     expect(res.statusCode).toBe(500);
     expect(res.body).toEqual({ error: 'Internal server error' });
-    expect(logger.error).toHaveBeenCalledWith(err);
+    expect(errorSpy).toHaveBeenCalledWith(err);
   });
 
   it('exposes programming error messages outside production for debugging', () => {
-    const logger = { error: vi.fn() };
-    const handler = createErrorHandler({ nodeEnv: 'development', logger });
     const res = createMockRes();
     const err = new Error('Sensitive SQL connection detail');
 
-    handler(err, {}, res, vi.fn());
+    errorHandler(err, createMockReq('development'), res, vi.fn());
 
     expect(res.statusCode).toBe(500);
     expect(res.body).toEqual({ error: 'Sensitive SQL connection detail' });
-    expect(logger.error).toHaveBeenCalledWith(err);
+    expect(errorSpy).toHaveBeenCalledWith(err);
+  });
+
+  it('returns 413 for oversized JSON payloads without logging a server error', () => {
+    const res = createMockRes();
+    const err = Object.assign(new Error('request entity too large'), {
+      status: 413,
+      type: 'entity.too.large',
+    });
+
+    errorHandler(err, createMockReq('production'), res, vi.fn());
+
+    expect(res.statusCode).toBe(413);
+    expect(res.body).toEqual({ error: 'Request payload too large' });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 for malformed JSON request bodies without logging a server error', () => {
+    const res = createMockRes();
+    const err = Object.assign(new SyntaxError('Unexpected token'), {
+      status: 400,
+      type: 'entity.parse.failed',
+    });
+
+    errorHandler(err, createMockReq('production'), res, vi.fn());
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toEqual({ error: 'Malformed JSON request body' });
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });

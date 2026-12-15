@@ -50,6 +50,7 @@ authRouter.post(
 );
 
 //On reload, the frontend calls GET /api/auth/me to get { user, csrfToken }
+// since session cookie is HttpOnly (frontend JS can't read it) and csrfToken lives only in JS memory
 authRouter.get('/me', authenticate, authController.me);
 
 authRouter.post('/logout', authenticate, verifyCsrf, authController.logout);
