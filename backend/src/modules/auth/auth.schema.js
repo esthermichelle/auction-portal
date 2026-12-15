@@ -45,6 +45,15 @@ export const middleInitialField = z
 export const nationalIdField = z
   .string()
   .regex(/^\d{14}$/, 'National ID must be exactly 14 digits');
+export const companyNameField = z.string().trim().min(1).max(200);
+export const commercialRegisterNoField = z.string().trim().min(1).max(50);
+export const taxRegisterNoField = z.string().trim().min(1).max(50);
+export const taxCardExpiryDateField = z
+  .string()
+  .refine(
+    isValidFutureDate,
+    'Tax card expiry date must be a valid future YYYY-MM-DD date',
+  );
 
 const individualRegisterSchema = z
   .object({
@@ -65,15 +74,10 @@ const dealerRegisterSchema = z
     username: usernameField,
     password: newPasswordField,
     bidderType: z.literal('DEALER'),
-    companyName: z.string().trim().min(1).max(200),
-    commercialRegisterNo: z.string().trim().min(1).max(50),
-    taxRegisterNo: z.string().trim().min(1).max(50),
-    taxCardExpiryDate: z
-      .string()
-      .refine(
-        isValidFutureDate,
-        'Tax card expiry date must be a valid future YYYY-MM-DD date',
-      ),
+    companyName: companyNameField,
+    commercialRegisterNo: commercialRegisterNoField,
+    taxRegisterNo: taxRegisterNoField,
+    taxCardExpiryDate: taxCardExpiryDateField,
   })
   .strict();
 

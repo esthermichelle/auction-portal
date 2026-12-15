@@ -26,4 +26,34 @@ export async function createSeller(req, res) {
   res.status(201).json({ user });
 }
 
+export async function updateUserStatus(req, res) {
+  const user = await usersService.updateUserStatus(
+    {
+      userId: req.validated.params.userId,
+      ...req.validated.body,
+    },
+    req.user.userId,
+  );
+  res.status(200).json({ user });
+}
+
+export async function updateBidderVerification(req, res) {
+  const user = await usersService.updateBidderVerification(
+    {
+      userId: req.validated.params.userId,
+      ...req.validated.body,
+    },
+    req.user.userId,
+  );
+  res.status(200).json({ user });
+}
+
+export async function resubmitMyVerification(req, res) {
+  const user = await usersService.resubmitMyVerification(
+    req.user.userId,
+    req.validated.body,
+  );
+  res.status(200).json({ user });
+}
+
 // TODO: Add listUsers controller for GET /api/users once directory requirements are confirmed with the frontend team.

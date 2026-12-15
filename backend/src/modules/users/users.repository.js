@@ -154,3 +154,116 @@ export async function insertSeller(
     [userId, fname, minit, lname, nationalId, department, employeeCode],
   );
 }
+
+// --- Status & Verification Locks / Updates ---
+
+export async function lockUserById(userId, client) {
+  const { rows } = await client.query(
+    `SELECT user_id, user_role, account_status
+     FROM users
+     WHERE user_id = $1
+     FOR UPDATE`,
+    [userId],
+  );
+
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+
+  return {
+    userId: row.user_id,
+    userRole: row.user_role,
+    accountStatus: row.account_status,
+  };
+}
+
+export async function findBidderVerificationState(userId, client = pool) {
+  const { rows } = await client.query(
+    `SELECT
+       b.user_id,
+       b.bidder_type,
+       b.verification_status,
+       to_char(db.tax_card_expiry_date, 'YYYY-MM-DD') AS tax_card_expiry_date,
+       (db.tax_card_expiry_date < (now() AT TIME ZONE 'UTC')::date) AS is_tax_card_expired
+     FROM bidder b
+     LEFT JOIN dealer_bidder db ON db.user_id = b.user_id
+     WHERE b.user_id = $1`,
+    [userId],
+  );
+
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+
+  return {
+    userId: row.user_id,
+    bidderType: row.bidder_type,
+    verificationStatus: row.verification_status,
+    taxCardExpiryDate: row.tax_card_expiry_date,
+    isTaxCardExpired: Boolean(row.is_tax_card_expired),
+  };
+}
+
+export async function updateUserAccountStatus(userId, accountStatus, client) {
+  await client.query(
+    `UPDATE users
+     SET account_status = $2
+     WHERE user_id = $1`,
+    [userId, accountStatus],
+  );
+}
+
+export async function updateBidderVerificationStatus(
+  userId,
+  verificationStatus,
+  client,
+) {
+  await client.query(
+    `UPDATE bidder
+     SET verification_status = $2
+     WHERE user_id = $1`,
+    [userId, verificationStatus],
+  );
+}
+
+export async function updateIndividualBidderDetails(
+  { userId, fname, minit = null, lname, nationalId },
+  client,
+) {
+  await client.query(
+    `UPDATE individual_bidder
+     SET fname = $2, minit = $3, lname = $4, national_id = $5
+     WHERE user_id = $1`,
+    [userId, fname, minit, lname, nationalId],
+  );
+}
+
+export async function updateDealerBidderDetails(
+  {
+    userId,
+    companyName,
+    commercialRegisterNo,
+    taxRegisterNo,
+    taxCardExpiryDate,
+  },
+  client,
+) {
+  await client.query(
+    `UPDATE dealer_bidder
+     SET
+       company_name = $2,
+       commercial_register_no = $3,
+       tax_register_no = $4,
+       tax_card_expiry_date = $5
+     WHERE user_id = $1`,
+    [
+      userId,
+      companyName,
+      commercialRegisterNo,
+      taxRegisterNo,
+      taxCardExpiryDate,
+    ],
+  );
+}

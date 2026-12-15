@@ -22,6 +22,17 @@ export const USER_ACCOUNT_STATUS_VALUES = Object.freeze(
   Object.values(USER_ACCOUNT_STATUSES),
 );
 
+export const VERIFICATION_STATUSES = Object.freeze({
+  PENDING: 'PENDING',
+  VERIFIED: 'VERIFIED',
+  REJECTED: 'REJECTED',
+  EXPIRED: 'EXPIRED',
+});
+
+export const VERIFICATION_STATUS_VALUES = Object.freeze(
+  Object.values(VERIFICATION_STATUSES),
+);
+
 // --- Auction Sessions ---
 
 export const SESSION_STATUSES = Object.freeze({
