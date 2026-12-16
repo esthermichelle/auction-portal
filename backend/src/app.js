@@ -9,6 +9,7 @@ import { notFoundHandler } from './middlewares/notFoundHandler.js';
 import { createRateLimiters } from './middlewares/rateLimiters.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { bidsRouter } from './modules/bids/bids.routes.js';
 import { participationsRouter } from './modules/participations/participations.routes.js';
 import { sessionsRouter } from './modules/sessions/sessions.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
@@ -67,6 +68,7 @@ export function createApp({
   app.use('/api', participationsRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/sessions', sessionsRouter);
+  app.use('/api/listings', bidsRouter);
 
   if (typeof registerRoutes === 'function') {
     registerRoutes(app);

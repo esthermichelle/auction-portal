@@ -28,6 +28,10 @@ const EXPECTED_TABLES = [
   'users',
 ];
 
+const AUTH_MIGRATION = '1797086273082_add-auth-sessions';
+const DEFAULTED_MIGRATION = '1797257974454_add-defaulted-account-status';
+const BIDDING_MIGRATION = '1797318536855_add-bidding-rules';
+
 const AUTH_INDEXES = [
   'idx_user_sessions_expires_at',
   'idx_user_sessions_user_id',
@@ -91,6 +95,38 @@ async function listAuthIndexes() {
   return rows.map((row) => row.indexname);
 }
 
+async function findBiddingIndex() {
+  const { rows } = await pool.query(
+    `SELECT indexdef FROM pg_indexes
+     WHERE schemaname = 'public' AND tablename = 'bid'
+       AND indexname = 'uq_bid_listing_amount'`,
+  );
+  return rows[0]?.indexdef ?? null;
+}
+
+async function expectBiddingIndex() {
+  const definition = await findBiddingIndex();
+  expect(definition).toContain('CREATE UNIQUE INDEX uq_bid_listing_amount');
+  expect(definition).toContain('(listing_id, bid_amount)');
+}
+
+async function listAppliedMigrations() {
+  const { rows } = await pool.query('SELECT name FROM pgmigrations ORDER BY id DESC');
+  return rows.map((row) => row.name);
+}
+
+// Rollbacks run newest-first. Derive the count from the named target instead
+// of assuming a fixed number of migrations sits above it.
+async function rollbackTo(name, { includeTarget = true } = {}) {
+  const applied = await listAppliedMigrations();
+  expect(applied).toContain(name);
+  const count = applied.indexOf(name) + (includeTarget ? 1 : 0);
+  if (count > 0) {
+    await runTestMigrations('down', { count });
+  }
+  expect(await listAppliedMigrations()).toEqual(applied.slice(count));
+}
+
 describe('SQL migrations (up -> down -> up)', () => {
   afterAll(async () => {
     await runTestMigrations('up');
@@ -101,14 +137,17 @@ describe('SQL migrations (up -> down -> up)', () => {
     await runTestMigrations('up');
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     expect(await listAuthIndexes()).toEqual(AUTH_INDEXES);
+    await expectBiddingIndex();
 
     await runTestMigrations('down');
     expect(await listPublicTables()).toEqual([]);
     expect(await listAuthIndexes()).toEqual([]);
+    expect(await findBiddingIndex()).toBeNull();
 
     await runTestMigrations('up');
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     expect(await listAuthIndexes()).toEqual(AUTH_INDEXES);
+    await expectBiddingIndex();
   });
 
   it('rolls back and re-applies the auth sessions migration cleanly on its own', async () => {
@@ -116,9 +155,7 @@ describe('SQL migrations (up -> down -> up)', () => {
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     expect(await listAuthIndexes()).toEqual(AUTH_INDEXES);
 
-    // count: 2 because add-defaulted-account-status now sits on top of the
-    // auth sessions migration and must be rolled back first.
-    await runTestMigrations('down', { count: 2 });
+    await rollbackTo(AUTH_MIGRATION);
     expect(await listPublicTables()).toEqual(
       EXPECTED_TABLES.filter((table) => table !== 'user_sessions'),
     );
@@ -133,7 +170,7 @@ describe('SQL migrations (up -> down -> up)', () => {
     await runTestMigrations('up');
     await expectDefaultedStatusChecks();
 
-    await runTestMigrations('down', { count: 1 });
+    await rollbackTo(DEFAULTED_MIGRATION);
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     await expectLegacyStatusChecks();
 
@@ -143,6 +180,11 @@ describe('SQL migrations (up -> down -> up)', () => {
 
   it('refuses to roll back the DEFAULTED migration while a DEFAULTED user exists', async () => {
     await runTestMigrations('up');
+    // Remove only newer migrations so the next down operation targets DEFAULTED.
+    await rollbackTo(DEFAULTED_MIGRATION, { includeTarget: false });
+    expect((await listAppliedMigrations())[0]).toBe(DEFAULTED_MIGRATION);
+    await expectDefaultedStatusChecks();
+
     const { rows } = await pool.query(
       `INSERT INTO users (user_role, email, username, password, account_status)
        VALUES ('BIDDER', 'defaulted-down@example.test', 'defaulted_down', 'hash', 'DEFAULTED')
@@ -153,11 +195,29 @@ describe('SQL migrations (up -> down -> up)', () => {
       // The down migration must fail loudly instead of silently rewriting the
       // user's status; node-pg-migrate rolls the failed migration back.
       await expect(runTestMigrations('down', { count: 1 })).rejects.toThrow();
+      expect((await listAppliedMigrations())[0]).toBe(DEFAULTED_MIGRATION);
       await expectDefaultedStatusChecks();
     } finally {
       await pool.query(`DELETE FROM users WHERE user_id = $1`, [
         rows[0].user_id,
       ]);
+      await runTestMigrations('up');
     }
+  });
+
+  it('rolls back and re-applies the bidding unique index without changing tables or account checks', async () => {
+    await runTestMigrations('up');
+    await expectBiddingIndex();
+
+    await rollbackTo(BIDDING_MIGRATION);
+    expect(await findBiddingIndex()).toBeNull();
+    expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
+    expect(await listAuthIndexes()).toEqual(AUTH_INDEXES);
+    await expectDefaultedStatusChecks();
+
+    await runTestMigrations('up');
+    await expectBiddingIndex();
+    expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
+    await expectDefaultedStatusChecks();
   });
 });
