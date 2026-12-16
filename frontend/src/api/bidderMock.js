@@ -1,0 +1,493 @@
+// Isolated in-memory mock adapter for the bidder dashboard.
+//
+// Mock mode is only active when the frontend is built in DEV mode with
+// VITE_BIDDER_MOCK=true (see api/bidder.js). All state is in-memory and is
+// reset when the page reloads.
+
+import {
+  evaluateBidderEligibility,
+  resolveEligibilityUser,
+  validateBidAmount,
+} from './bidder.js';
+
+export const DEMO_MODE_BANNER =
+  'DEMO MODE — Auctions, bids, payments and release passes are simulated. No real transactions are made.';
+
+const now = () => new Date().toISOString();
+
+function isoDaysFromNow(days) {
+  return new Date(Date.now() + days * 86400000).toISOString();
+}
+
+const sampleSessions = [
+  {
+    sessionId: 'SES-2026-014',
+    title: 'Ministry of Finance — Surplus Government Fleet Vehicles',
+    authority: 'General Authority for Government Services (GAGS)',
+    location: 'El Katameya Central Depot, New Cairo',
+    status: 'OPEN',
+    endsAt: '2026-12-20T16:00:00Z',
+    depositRequired: 50000,
+    allowedBidderTypes: ['INDIVIDUAL', 'DEALER'],
+    registered: true,
+    depositStatus: 'HELD',
+    items: [
+      {
+        itemId: 'LOT-401',
+        listingId: 'LIST-401',
+        lotNumber: 'Lot #01',
+        title: '2021 Toyota Corolla Sedan (Fleet Maintenance Verified)',
+        category: 'Vehicles',
+        condition: 'Good — Inspection Report #GAGS-882',
+        startingPrice: 480000,
+        minBidIncrement: 10000,
+        highestBid: 540000,
+        highestBidderLabel: 'Bidder #1042',
+        bidCount: 7,
+        isUserHighest: false,
+      },
+      {
+        itemId: 'LOT-402',
+        listingId: 'LIST-402',
+        lotNumber: 'Lot #02',
+        title: '2020 Mitsubishi L200 Double Cab 4x4 Pickup',
+        category: 'Vehicles',
+        condition: 'Very Good — 68,400 km',
+        startingPrice: 620000,
+        minBidIncrement: 15000,
+        highestBid: 665000,
+        highestBidderLabel: 'You',
+        bidCount: 4,
+        isUserHighest: true,
+      },
+    ],
+  },
+  {
+    sessionId: 'SES-2026-019',
+    title: 'Alexandria & Port Said Customs — Commercial Machinery Lots',
+    authority: 'Egyptian Customs Authority',
+    location: 'Port Said West Storage Yard',
+    status: 'OPEN',
+    endsAt: '2026-12-23T14:00:00Z',
+    depositRequired: 100000,
+    allowedBidderTypes: ['DEALER', 'INDIVIDUAL'],
+    registered: false,
+    depositStatus: null,
+    items: [
+      {
+        itemId: 'LOT-511',
+        listingId: 'LIST-511',
+        lotNumber: 'Lot #11',
+        title: 'Caterpillar 3-Ton Diesel Forklift (Customs Lot #PS-19)',
+        category: 'Heavy Equipment',
+        condition: 'Operational — As-Is',
+        startingPrice: 850000,
+        minBidIncrement: 25000,
+        highestBid: 900000,
+        highestBidderLabel: 'Dealer #208',
+        bidCount: 3,
+        isUserHighest: false,
+      },
+      {
+        itemId: 'LOT-512',
+        listingId: 'LIST-512',
+        lotNumber: 'Lot #12',
+        title: 'Perkins 250 kVA Standby Diesel Generator',
+        category: 'Industrial',
+        condition: 'Unused Surplus',
+        startingPrice: 1200000,
+        minBidIncrement: 50000,
+        highestBid: 0,
+        highestBidderLabel: null,
+        bidCount: 0,
+        isUserHighest: false,
+      },
+    ],
+  },
+  {
+    sessionId: 'SES-2026-022',
+    title: 'New Administrative Capital — Surplus Office & IT Assets',
+    authority: 'Ministry of Communications & IT',
+    location: 'Badr Logistics Warehouse, Cairo',
+    status: 'UPCOMING',
+    endsAt: '2026-12-28T15:00:00Z',
+    depositRequired: 15000,
+    allowedBidderTypes: ['INDIVIDUAL', 'DEALER'],
+    registered: false,
+    depositStatus: null,
+    items: [
+      {
+        itemId: 'LOT-601',
+        listingId: 'LIST-601',
+        lotNumber: 'Lot #01',
+        title: 'Batch of 40 Dell OptiPlex Workstations (Wiped, Tested)',
+        category: 'IT Equipment',
+        condition: 'Grade A Refurbished',
+        startingPrice: 180000,
+        minBidIncrement: 5000,
+        highestBid: 0,
+        highestBidderLabel: null,
+        bidCount: 0,
+        isUserHighest: false,
+      },
+    ],
+  },
+];
+
+// Sample deposits spanning every participation refund status.
+const sampleDeposits = [
+  {
+    depositId: 'DEP-1001',
+    sessionId: 'SES-2026-014',
+    reference: 'DEP-REF-1001',
+    amount: 50000,
+    status: 'HELD',
+    lastUpdated: '2026-12-01T09:00:00Z',
+  },
+  {
+    depositId: 'DEP-1002',
+    sessionId: 'SES-2026-019',
+    reference: 'DEP-REF-1002',
+    amount: 100000,
+    status: 'ELIGIBLE',
+    lastUpdated: '2026-12-02T10:30:00Z',
+  },
+  {
+    depositId: 'DEP-1003',
+    sessionId: 'SES-2026-022',
+    reference: 'DEP-REF-1003',
+    amount: 15000,
+    status: 'REFUNDED',
+    lastUpdated: '2026-11-20T08:00:00Z',
+  },
+  {
+    depositId: 'DEP-1004',
+    sessionId: 'SES-2026-014',
+    reference: 'DEP-REF-1004',
+    amount: 50000,
+    status: 'FORFEITED',
+    lastUpdated: '2026-11-15T14:45:00Z',
+  },
+];
+
+// Sample wins (won by the demo bidder).
+const sampleWins = [
+  {
+    winId: 'WIN-9001',
+    listingId: 'LIST-402',
+    itemId: 'LOT-402',
+    itemTitle: '2020 Mitsubishi L200 Double Cab 4x4 Pickup',
+    sessionId: 'SES-2026-014',
+    sessionTitle: 'Ministry of Finance — Surplus Government Fleet Vehicles',
+    winningBid: 665000,
+    depositApplied: 50000,
+    balanceDue: 615000,
+    sellerApproval: 'PENDING_APPROVAL',
+    paymentStatus: 'PENDING',
+    paymentDeadline: '2026-12-25T23:59:59Z',
+  },
+  {
+    winId: 'WIN-9002',
+    listingId: 'LIST-401',
+    itemId: 'LOT-401',
+    itemTitle: '2021 Toyota Corolla Sedan (Fleet Maintenance Verified)',
+    sessionId: 'SES-2026-014',
+    sessionTitle: 'Ministry of Finance — Surplus Government Fleet Vehicles',
+    winningBid: 540000,
+    depositApplied: 50000,
+    balanceDue: 490000,
+    sellerApproval: 'APPROVED',
+    paymentStatus: 'PENDING',
+    paymentDeadline: '2026-12-24T23:59:59Z',
+  },
+];
+
+// Sample release passes (simulated; never presented as real permits).
+const sampleReleasePasses = [
+  {
+    passNumber: 1,
+    verificationCode: 'DEMO-PASS-0001',
+    itemTitle: '2020 Mitsubishi L200 Double Cab 4x4 Pickup',
+    sessionTitle: 'Ministry of Finance — Surplus Government Fleet Vehicles',
+    issuingAuthority: 'Ministry of Finance — Simulated Demo Authority',
+    pickupLocation: 'El Katameya Central Depot, New Cairo',
+    issueDate: '2026-12-05T09:00:00Z',
+    expirationDate: '2027-01-05T09:00:00Z',
+    status: 'ACTIVE',
+  },
+  {
+    passNumber: 2,
+    verificationCode: 'DEMO-PASS-0002',
+    itemTitle: '2021 Toyota Corolla Sedan (Fleet Maintenance Verified)',
+    sessionTitle: 'Ministry of Finance — Surplus Government Fleet Vehicles',
+    issuingAuthority: 'Ministry of Finance — Simulated Demo Authority',
+    pickupLocation: 'El Katameya Central Depot, New Cairo',
+    issueDate: '2026-12-06T09:00:00Z',
+    expirationDate: '2027-01-06T09:00:00Z',
+    status: 'ACTIVE',
+  },
+];
+
+// Mutable in-memory state. All reads return clones; nothing is persisted.
+const state = {
+  sessions: sampleSessions,
+  deposits: sampleDeposits,
+  wins: sampleWins,
+  releasePasses: sampleReleasePasses,
+  registrations: {}, // sessionId -> { sessionId, userId }
+  userRegistrations: {}, // userId -> [sessionId]
+  bidHistory: {}, // listingId -> [ { amount, bidderLabel } ]
+};
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function findSession(sessionId) {
+  return state.sessions.find((s) => s.sessionId === sessionId) || null;
+}
+
+function findListing(sessionId, listingId) {
+  const session = findSession(sessionId);
+  if (!session) return null;
+  return (
+    session.items.find(
+      (item) => String(item.listingId) === String(listingId) ||
+        String(item.itemId) === String(listingId),
+    ) || null
+  );
+}
+
+function ensureEligible(user, session) {
+  const effectiveUser = resolveEligibilityUser(user);
+  const evaluation = evaluateBidderEligibility(effectiveUser, session);
+  if (!evaluation.eligible) {
+    const reasons = evaluation.checks
+      .filter((check) => !check.passed)
+      .map((check) => check.reason)
+      .join(' ');
+    throw new Error(reasons || 'Bidder is not eligible for this session.');
+  }
+}
+
+function isUserRegisteredForSession(user, sessionId) {
+  const userId = String(user?.userId ?? user?.username ?? 'unknown');
+  return (state.userRegistrations[userId] || []).includes(sessionId);
+}
+
+// ---------------------------------------------------------------------------
+// Mock adapter API.
+// ---------------------------------------------------------------------------
+
+export const mockBidderApi = {
+  async fetchAuctionSessions(filters = {}) {
+    let sessions = state.sessions.map(clone);
+    // Apply search/status filters the same way the API adapter does.
+    const search = typeof filters.search === 'string' ? filters.search.trim().toLowerCase() : '';
+    const statusFilter =
+      filters.status && filters.status !== 'ALL' ? String(filters.status).toUpperCase() : null;
+    return sessions
+      .filter((session) => {
+        if (statusFilter && session.status !== statusFilter) return false;
+        if (!search) return true;
+        const haystack = [
+          session.title,
+          session.authority,
+          session.location,
+          session.sessionId,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(search);
+      })
+      .map((session) => ({
+        ...session,
+        items: (session.items || []).map(clone),
+      }));
+  },
+
+  async fetchSessionParticipation(sessionId) {
+    const registration = state.registrations[sessionId] || null;
+    if (!registration) return null;
+    return {
+      sessionId,
+      status: 'REGISTERED',
+      userId: registration.userId,
+      refundStatus: findSession(sessionId)?.depositStatus || null,
+    };
+  },
+
+  async registerForSession(sessionId, user) {
+    if (!user) throw new Error('You must be signed in to register.');
+    const session = findSession(sessionId);
+    if (!session) throw new Error(`Session ${sessionId} not found.`);
+    ensureEligible(user, session);
+    if (session.registered) {
+      throw new Error('This session is already registered.');
+    }
+    if (!isUserRegisteredForSession(user, sessionId)) {
+      if (!(session.status === 'OPEN' || session.status === 'SCHEDULED' || session.status === 'UPCOMING')) {
+        throw new Error(`Session ${sessionId} is not accepting registrations.`);
+      }
+    }
+    // Mark the session as registered and add a HELD deposit.
+    session.registered = true;
+    session.depositStatus = 'HELD';
+    const userId = String(user.userId ?? user.username ?? 'unknown');
+    if (!state.userRegistrations[userId]) state.userRegistrations[userId] = [];
+    if (!state.userRegistrations[userId].includes(sessionId)) {
+      state.userRegistrations[userId].push(sessionId);
+    }
+    state.registrations[sessionId] = { sessionId, userId };
+
+    const deposit = {
+      depositId: `DEP-${String(state.deposits.length + 1000 + 1)}`,
+      sessionId,
+      reference: `DEP-REF-${state.deposits.length + 1001}`,
+      amount: session.depositRequired,
+      status: 'HELD',
+      lastUpdated: now(),
+    };
+    state.deposits.push(deposit);
+
+    return {
+      sessionId,
+      status: 'REGISTERED',
+      depositStatus: 'HELD',
+      deposit,
+    };
+  },
+
+  async placeBid(sessionId, listingId, amount, user, options = {}) {
+    if (!user) throw new Error('You must be signed in to place a bid.');
+    if (!Number.isFinite(Number(amount))) {
+      throw new Error('Enter a numeric bid amount.');
+    }
+    const session = findSession(sessionId);
+    if (!session) throw new Error(`Session ${sessionId} not found.`);
+    const listing = findListing(sessionId, listingId);
+    if (!listing) throw new Error(`Listing ${listingId} not found.`);
+    ensureEligible(user, session);
+    if (!isUserRegisteredForSession(user, sessionId)) {
+      throw new Error('You must register for this session before bidding.');
+    }
+    if (session.status !== 'OPEN') {
+      throw new Error('This session is not open for bids.');
+    }
+    // Validate the amount (minimum, numeric) before touching state.
+    const validation = validateBidAmount(listing, Number(amount));
+    if (!validation.valid) throw new Error(validation.error);
+    if (options?.confirmSelfOutbid !== true) {
+      const current = listing.highestBidderLabel;
+      if (current && String(current) === String(user.username ?? user.userId ?? '')) {
+        throw new Error('Confirm before raising your own highest bid.');
+      }
+    }
+    const nextBid = Number(amount);
+    if (!Array.isArray(state.bidHistory[String(listing.listingId)])) {
+      state.bidHistory[String(listing.listingId)] = [];
+    }
+    state.bidHistory[String(listing.listingId)].push({
+      amount: nextBid,
+      bidderLabel: user.username ?? user.userId ?? 'Bidder',
+    });
+    if (nextBid > listing.highestBid) {
+      listing.highestBid = nextBid;
+      listing.highestBidderLabel = user.username ?? user.userId ?? 'Bidder';
+    }
+    listing.bidCount = (state.bidHistory[String(listing.listingId)] || []).length;
+    listing.isUserHighest = Boolean(listing.highestBidderLabel) &&
+      String(listing.highestBidderLabel) === String(user.username ?? user.userId ?? '');
+    return {
+      listingId: listing.listingId,
+      bidAmount: nextBid,
+      highestBid: listing.highestBid,
+      bidCount: listing.bidCount,
+    };
+  },
+
+  async fetchMyWins() {
+    // Wins are derived from mock bid state: the current highest bidder of
+    // each listing wins that listing.
+    const wins = [];
+    for (const session of state.sessions) {
+      for (const listing of session.items || []) {
+        if (!listing.isUserHighest || !listing.highestBidderLabel) continue;
+        // Sample wins already cover these listings.
+        if (state.wins.some((w) => w.itemId === listing.itemId)) continue;
+        const registration = state.registrations[session.sessionId] || null;
+        const depositApplied = registration ? session.depositRequired : 0;
+        wins.push({
+          winId: `WIN-${listing.listingId}`,
+          listingId: listing.listingId,
+          itemId: listing.itemId,
+          itemTitle: listing.title,
+          sessionId: session.sessionId,
+          sessionTitle: session.title,
+          winningBid: listing.highestBid,
+          depositApplied,
+          balanceDue: Math.max(0, listing.highestBid - depositApplied),
+          sellerApproval: 'PENDING_APPROVAL',
+          paymentStatus: 'PENDING',
+          paymentDeadline: session.endsAt || isoDaysFromNow(7),
+        });
+      }
+    }
+    // Keep sample wins (the demo bidder already won two lots).
+    return [...state.wins, ...wins];
+  },
+
+  async payForWin(winId, paymentDetails) {
+    const win = state.wins.find((w) => w.winId === winId);
+    if (!win) throw new Error(`Win ${winId} not found.`);
+    if (win.sellerApproval !== 'APPROVED') {
+      throw new Error('The seller has not approved this win yet.');
+    }
+    win.sellerApproval = 'APPROVED';
+    win.paymentStatus = 'PAID';
+    win.balanceDue = 0;
+    if (paymentDetails?.channel) {
+      win.paymentChannel = paymentDetails.channel;
+    }
+    if (paymentDetails?.reference) {
+      win.paymentReference = paymentDetails.reference;
+    }
+    return clone(win);
+  },
+
+  async fetchMyReleasePasses() {
+    return clone(state.releasePasses);
+  },
+
+  async createReleasePass({ itemTitle, sessionTitle, pickupLocation }) {
+    const pass = {
+      passNumber: state.releasePasses.length + 1,
+      verificationCode: `DEMO-PASS-${String(state.releasePasses.length + 1).padStart(4, '0')}`,
+      itemTitle: itemTitle || 'Auction item',
+      sessionTitle: sessionTitle || 'Auction session',
+      issuingAuthority: 'Ministry of Finance — Simulated Demo Authority',
+      pickupLocation: pickupLocation || 'Central depot',
+      issueDate: now(),
+      expirationDate: isoDaysFromNow(30),
+      status: 'ACTIVE',
+    };
+    state.releasePasses.push(pass);
+    return clone(pass);
+  },
+
+  async fetchMyDeposits() {
+    return clone(state.deposits);
+  },
+};
+
+// Reset the in-memory mock state (used by tests).
+export function resetBidderMock() {
+  state.sessions = sampleSessions.map(clone);
+  state.deposits = sampleDeposits.map(clone);
+  state.wins = sampleWins.map(clone);
+  state.releasePasses = sampleReleasePasses.map(clone);
+  state.registrations = {};
+  state.userRegistrations = {};
+  state.bidHistory = {};
+}
