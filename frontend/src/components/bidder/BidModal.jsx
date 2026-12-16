@@ -1,0 +1,127 @@
+import { useState } from 'react';
+import { ModalFrame } from './ModalFrame.jsx';
+import { minimumNextBid, validateBidAmount } from '../../api/bidder.js';
+
+function formatAmount(value) {
+  return Number(value).toLocaleString('en-US');
+}
+
+export function BidModal({
+  open,
+  onClose,
+  session,
+  listing,
+  onSubmit,
+  submitting,
+  error,
+}) {
+  const [amount, setAmount] = useState('');
+  const [localError, setLocalError] = useState('');
+
+  if (!open || !listing) return null;
+
+  const startingPrice = listing.startingPrice || 0;
+  const currentHighest = listing.highestBid || 0;
+  const minIncrement = listing.minBidIncrement || 0;
+  const minNext = minimumNextBid(listing);
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    const value = Number(amount);
+    const validation = validateBidAmount(listing, value);
+    if (!validation.valid) {
+      setLocalError(validation.error);
+      return;
+    }
+    setLocalError('');
+    if (typeof onSubmit === 'function') onSubmit(value);
+  }
+
+  function quickSet(value) {
+    setAmount(String(value));
+    setLocalError('');
+  }
+
+  return (
+    <ModalFrame
+      open={open}
+      onClose={onClose}
+      labelledBy="bid-modal-title"
+    >
+      <h2 id="bid-modal-title">Place bid</h2>
+      <p className="table-sub">{listing.title}</p>
+
+      <dl className="release-pass__details">
+        <div>
+          <dt>Current highest bid</dt>
+          <dd>{formatAmount(currentHighest)}</dd>
+        </div>
+        <div>
+          <dt>Starting price</dt>
+          <dd>{formatAmount(startingPrice)}</dd>
+        </div>
+        <div>
+          <dt>Minimum bid increment</dt>
+          <dd>{formatAmount(minIncrement)}</dd>
+        </div>
+        <div>
+          <dt>Minimum valid next bid</dt>
+          <dd>{formatAmount(minNext)}</dd>
+        </div>
+      </dl>
+
+      <form onSubmit={handleSubmit}>
+        <label>
+          Bid amount
+          <input
+            type="number"
+            inputMode="numeric"
+            min="0"
+            step="any"
+            value={amount}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setLocalError('');
+            }}
+          />
+        </label>
+        <div className="filter-bar">
+          <button
+            type="button"
+            className="btn btn--outline btn--sm"
+            onClick={() => quickSet(minNext)}
+          >
+            Min ({formatAmount(minNext)})
+          </button>
+          <button
+            type="button"
+            className="btn btn--outline btn--sm"
+            onClick={() => quickSet(minNext + minIncrement)}
+          >
+            Min + increment
+          </button>
+          <button
+            type="button"
+            className="btn btn--outline btn--sm"
+            onClick={() => quickSet(minNext + minIncrement * 2)}
+          >
+            Min + 2 increments
+          </button>
+        </div>
+        {localError ? (
+          <p className="alert alert--error" role="alert">
+            {localError}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="alert alert--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button type="submit" disabled={submitting}>
+          {submitting ? 'Placing bid…' : 'Submit bid'}
+        </button>
+      </form>
+    </ModalFrame>
+  );
+}
