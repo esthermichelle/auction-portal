@@ -19,11 +19,13 @@ function utcDate(offsetDays = 0) {
   return date.toISOString().slice(0, 10);
 }
 
-function createFutureSession() {
+function createFutureSession(overrides = {}) {
   return createSession({
     startTime: `${utcDate(1)}T10:00:00Z`,
     endTime: `${utcDate(5)}T10:00:00Z`,
     sessionStatus: 'SCHEDULED',
+    sessionType: 'SINGLE_VEHICLES',
+    ...overrides,
   });
 }
 
@@ -137,4 +139,22 @@ describe('Eligibility Service Integration', () => {
       });
     },
   );
+  it.each([
+    ['INDIVIDUAL', 'SINGLE_VEHICLES', true],
+    ['DEALER', 'SINGLE_VEHICLES', true],
+    ['INDIVIDUAL', 'BULK_AND_SCRAP', false],
+    ['DEALER', 'BULK_AND_SCRAP', true],
+  ])('checks %s eligibility for %s', async (bidderType, sessionType, eligible) => {
+    const bidder = await createBidder({ bidderType, taxCardExpiryDate: utcDate(1) });
+    const session = await createFutureSession({ sessionType });
+    expect((await checkEligibility(bidder.userId, session.sessionId)).eligible).toBe(eligible);
+  });
+
+  it('rejects a legacy unsupported session type', async () => {
+    const bidder = await createBidder();
+    const session = await createFutureSession({ sessionType: 'STANDARD' });
+    expect(await checkEligibility(bidder.userId, session.sessionId)).toEqual({
+      eligible: false, reasons: ['Unsupported auction session type'],
+    });
+  });
 });

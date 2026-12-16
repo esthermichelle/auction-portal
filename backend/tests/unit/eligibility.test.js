@@ -7,6 +7,8 @@ import {
   vi,
 } from 'vitest';
 
+vi.mock('../../src/db/pool.js', () => ({ withTransaction: vi.fn() }));
+
 vi.mock(
   '../../src/modules/participations/participations.repository.js',
   () => ({
@@ -23,6 +25,7 @@ function mockBidder(overrides = {}) {
     verificationStatus: 'VERIFIED',
     bidderType: 'INDIVIDUAL',
     sessionId: '1',
+    sessionType: 'SINGLE_VEHICLES',
     taxCardExpiryDate: null,
     ...overrides,
   });
@@ -167,6 +170,21 @@ describe('checkEligibility', () => {
       eligible: false,
       reasons: ['Auction session not found'],
     });
+  });
+
+  it('rejects an individual in a bulk and scrap session', async () => {
+    mockBidder({ sessionType: 'BULK_AND_SCRAP' });
+    expect(await checkEligibility(28, 1)).toEqual({ eligible: false, reasons: ['Only dealers can participate in bulk and scrap sessions'] });
+  });
+
+  it('allows a verified dealer in a bulk and scrap session', async () => {
+    mockBidder({ sessionType: 'BULK_AND_SCRAP', bidderType: 'DEALER', taxCardExpiryDate: '2026-06-15' });
+    expect(await checkEligibility(28, 1)).toEqual({ eligible: true, reasons: [] });
+  });
+
+  it('rejects an unsupported session type', async () => {
+    mockBidder({ sessionType: 'STANDARD' });
+    expect(await checkEligibility(28, 1)).toEqual({ eligible: false, reasons: ['Unsupported auction session type'] });
   });
 
   it('calls the repository without an explicit client', async () => {
