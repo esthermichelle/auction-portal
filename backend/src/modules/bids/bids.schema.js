@@ -1,38 +1,21 @@
 import { z } from 'zod';
+import { idField, paginationQuerySchema } from '../../utils/common.schema.js';
 
-// PostgreSQL BIGINT identifier.
-const idSchema = z.string().refine(
-  (value) =>
-    /^[1-9]\d{0,18}$/.test(value) &&
-    BigInt(value) <= 9223372036854775807n,
-  'Invalid ID',
+const moneySchema = z.union([z.string(), z.number()]).transform(String).refine(
+  (value) => /^(0|[1-9]\d{0,11})(\.\d{1,2})?$/.test(value) && /[1-9]/.test(value),
+  'Bid amount must be positive with at most two decimal places',
 );
 
-// PostgreSQL NUMERIC(14, 2).
-const moneySchema = z
-  .union([z.string(), z.number()])
-  .transform(String)
-  .refine(
-    (value) =>
-      /^(0|[1-9]\d{0,11})(\.\d{1,2})?$/.test(value) &&
-      Number(value) > 0,
-    'Bid amount must be positive with at most two decimal places',
-  );
-
-export const placeBidSchema = z
-  .object({
-    listing_id: idSchema,
-    bid_amount: moneySchema,
-  })
-  .strict();
-
 export const listingParamsSchema = z.object({
-  id: idSchema,
+  listingId: idField.refine(
+    (value) => value.length < 19 || (value.length === 19 && value <= '9223372036854775807'),
+    'Listing ID exceeds PostgreSQL BIGINT range',
+  ),
 });
 
-export const bidHistoryQuerySchema = z
-  .object({
-    limit: z.coerce.number().int().min(1).max(100).default(50),
-    offset: z.coerce.number().int().min(0).max(100000).default(0),
-  })
-  .strict();
+export const placeBidSchema = z.object({
+  bidAmount: moneySchema,
+  confirmSelfOutbid: z.boolean().optional().default(false),
+}).strict();
+
+export const bidHistoryQuerySchema = paginationQuerySchema.strict();

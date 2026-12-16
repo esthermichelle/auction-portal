@@ -61,6 +61,7 @@ export function createRateLimiters({ enabled = true, overrides = {} } = {}) {
       loginIp: disabledLimiter,
       loginAccount: disabledLimiter,
       changePassword: disabledLimiter,
+      placeBid: disabledLimiter,
     };
   }
   //enabled
@@ -90,6 +91,13 @@ export function createRateLimiters({ enabled = true, overrides = {} } = {}) {
         'Too many failed login attempts for this account. Please try again later.',
       keyGenerator: create_IpEmail_Key,
       ...overrides.loginAccount,
+    }),
+    placeBid: makeLimiter({
+      windowMs: 60 * 1000,
+      limit: 30,
+      message: 'Too many bid attempts. Please try again later.',
+      keyGenerator: create_userId_key,
+      ...overrides.placeBid,
     }),
     changePassword: makeLimiter({
       windowMs: FIFTEEN_MINUTES_MS,

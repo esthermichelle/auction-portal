@@ -1,55 +1,37 @@
 import { Router } from 'express';
-
+import { USER_ROLES } from '../../config/constants.js';
 import { authenticate } from '../../middlewares/authenticate.js';
 import { requireActiveAccount } from '../../middlewares/requireActiveAccount.js';
 import { requireRole } from '../../middlewares/requireRole.js';
+import { requireVerifiedBidder } from '../../middlewares/requireVerifiedBidder.js';
 import { verifyCsrf } from '../../middlewares/verifyCsrf.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
-
-import * as bidsController from './bids.controller.js';
-
-import {
-  placeBidSchema,
-  listingParamsSchema,
-  bidHistoryQuerySchema,
-} from './bids.schema.js';
+import * as controller from './bids.controller.js';
+import { placeBidSchema, listingParamsSchema, bidHistoryQuerySchema } from './bids.schema.js';
 
 export const bidsRouter = Router();
 
-// Auction prices change frequently.
-bidsRouter.use((_req, res, next) => {
+function noStore(_req, res, next) {
   res.set('Cache-Control', 'no-store');
   next();
-});
+}
 
-// Place a new bid.
 bidsRouter.post(
-  '/',
+  '/:listingId/bids',
+  noStore,
   authenticate,
-  requireRole('BIDDER'),
+  requireRole(USER_ROLES.BIDDER),
   requireActiveAccount,
+  requireVerifiedBidder,
   verifyCsrf,
-  validateRequest({
-    body: placeBidSchema,
-  }),
-  bidsController.placeBid,
+  (req, res, next) => req.app.locals.rateLimiters.placeBid(req, res, next),
+  validateRequest({ params: listingParamsSchema, body: placeBidSchema }),
+  controller.placeBid,
 );
 
-// Public current highest bid.
 bidsRouter.get(
-  '/listings/:id/current',
-  validateRequest({
-    params: listingParamsSchema,
-  }),
-  bidsController.getCurrentBid,
-);
-
-// Public bid history.
-bidsRouter.get(
-  '/listings/:id/history',
-  validateRequest({
-    params: listingParamsSchema,
-    query: bidHistoryQuerySchema,
-  }),
-  bidsController.getBidHistory,
+  '/:listingId/bids',
+  noStore,
+  validateRequest({ params: listingParamsSchema, query: bidHistoryQuerySchema }),
+  controller.getBidHistory,
 );

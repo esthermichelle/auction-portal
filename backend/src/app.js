@@ -68,7 +68,7 @@ export function createApp({
   app.use('/api', participationsRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/sessions', sessionsRouter);
-  app.use('/api/bids', bidsRouter);
+  app.use('/api/listings', bidsRouter);
 
   if (typeof registerRoutes === 'function') {
     registerRoutes(app);

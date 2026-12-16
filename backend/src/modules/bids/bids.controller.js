@@ -1,33 +1,11 @@
-import * as bidsService from './bids.service.js';
+import * as service from './bids.service.js';
 
 export async function placeBid(req, res) {
-  const bidderId = req.user.userId;
-  const data = req.validated.body;
-
-  const bid = await bidsService.placeBid(
-    bidderId,
-    data,
-  );
-
+  const bid = await service.placeBid(req.user.userId, req.validated.params.listingId, req.validated.body);
   res.status(201).json(bid);
 }
 
-export async function getCurrentBid(req, res) {
-  const { id } = req.validated.params;
-
-  const currentBid = await bidsService.getCurrentBid(id);
-
-  res.status(200).json(currentBid);
-}
-
 export async function getBidHistory(req, res) {
-  const { id } = req.validated.params;
-  const pagination = req.validated.query;
-
-  const history = await bidsService.getBidHistory(
-    id,
-    pagination,
-  );
-
-  res.status(200).json(history);
+  const result = await service.getBidHistory(req.validated.params.listingId, req.validated.query);
+  res.status(200).json(result);
 }
