@@ -1,4 +1,3 @@
-
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -10,6 +9,7 @@ import { notFoundHandler } from './middlewares/notFoundHandler.js';
 import { createRateLimiters } from './middlewares/rateLimiters.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { participationsRouter } from './modules/participations/participations.routes.js';
 import { sessionsRouter } from './modules/sessions/sessions.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 
@@ -64,6 +64,7 @@ export function createApp({
 
   app.use('/api/auth', authRouter);
   app.use('/api/audit-logs', auditRouter);
+  app.use('/api', participationsRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/sessions', sessionsRouter);
 
