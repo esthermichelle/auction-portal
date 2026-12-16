@@ -1,111 +1,146 @@
-const TOKEN_STORAGE_KEY = 'auth_token';
+// Cookie-session API client.
+//
+// The backend uses opaque server-side sessions: the session cookie is
+// HttpOnly (JavaScript must never read it) and unsafe requests are protected
+// by a per-session CSRF synchronizer token kept only in memory here.
+// Nothing authentication-related is persisted in web storage.
+let csrfToken = null;
 
-const envBaseUrl = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '');
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+const envBaseUrl = (import.meta.env?.VITE_API_URL ?? '').trim().replace(/\/$/, '');
 export const API_BASE_URL = envBaseUrl;
 
-/** Decode a JWT payload without verifying it (routing/display only). */
-export function decodeTokenPayload(token) {
+export function setCsrfToken(token) {
+  csrfToken = typeof token === 'string' && token ? token : null;
+}
+
+export function getCsrfToken() {
+  return csrfToken;
+}
+
+export class ApiError extends Error {
+  constructor(status, message, body = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+    this.code = body?.code;
+    // Backend validation errors arrive as `details: [{ path, message }]`.
+    this.errors = body?.errors ?? body?.details ?? undefined;
+    this.details = body?.details ?? body?.errors ?? undefined;
+  }
+}
+
+/** Turn an ApiError (or any error) into a user-facing message. */
+export function getErrorMessage(error, fallback = 'Request failed. Please try again.') {
+  if (error && typeof error === 'object') {
+    if (error.status === 429) {
+      return 'Too many attempts. Please wait a moment before trying again.';
+    }
+    const details = error.details ?? error.errors ?? error.body?.details;
+    if (Array.isArray(details) && details.length > 0) {
+      const text = details
+        .map((d) => (d && typeof d.message === 'string' ? d.message : ''))
+        .filter(Boolean)
+        .join('; ');
+      if (text) return text;
+    }
+    if (typeof error.message === 'string' && error.message) return error.message;
+    if (typeof error.body?.error === 'string' && error.body.error) return error.body.error;
+  }
+  return fallback;
+}
+
+export const formatApiErrorMessage = getErrorMessage;
+
+function dispatchUnauthorized() {
+  setCsrfToken(null);
   try {
-    const segment = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = segment.padEnd(Math.ceil(segment.length / 4) * 4, '=');
-    return JSON.parse(atob(padded));
+    const target = typeof window !== 'undefined' ? window : globalThis;
+    const event =
+      typeof CustomEvent !== 'undefined'
+        ? new CustomEvent('auth:unauthorized')
+        : new Event('auth:unauthorized');
+    target.dispatchEvent(event);
   } catch {
-    return null;
+    // Event dispatch must never mask the original 401 handling.
   }
 }
 
-export function getStoredToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
-}
+export async function apiRequest(
+  path,
+  { method = 'GET', body, headers: customHeaders, ...options } = {},
+) {
+  const normalizedMethod = method.toUpperCase();
+  const headers = new Headers(customHeaders);
 
-export function storeToken(token) {
-  if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-  }
-}
+  const isFormData =
+    typeof FormData !== 'undefined' && body instanceof FormData;
 
-function errorMessageFromBody(body, status) {
-  if (body && typeof body === 'object') {
-    if (typeof body.error === 'string' && body.error) {
-      if (Array.isArray(body.details) && body.details.length > 0) {
-        const detailText = body.details
-          .map((d) => (d && typeof d.message === 'string' ? d.message : ''))
-          .filter(Boolean)
-          .join('; ');
-        return detailText ? `${body.error}: ${detailText}` : body.error;
-      }
-      return body.error;
-    }
-    if (typeof body.message === 'string' && body.message) {
-      return body.message;
-    }
-  }
-  return `Request failed (${status})`;
-}
-
-export async function apiRequest(path, { method = 'GET', body, token } = {}) {
-  const headers = { 'Content-Type': 'application/json' };
-  const effectiveToken = token ?? getStoredToken();
-  if (effectiveToken) {
-    headers.Authorization = `Bearer ${effectiveToken}`;
+  if (body !== undefined && !isFormData && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
+  if (UNSAFE_METHODS.has(normalizedMethod) && csrfToken) {
+    headers.set('X-CSRF-Token', csrfToken);
+  }
+
+  const url = API_BASE_URL && /^\/api\//.test(path) ? `${API_BASE_URL}${path}` : path;
+
+  const response = await fetch(url, {
+    ...options,
+    method: normalizedMethod,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'include',
+    body:
+      body === undefined
+        ? undefined
+        : isFormData || typeof body === 'string'
+          ? body
+          : JSON.stringify(body),
   });
 
-  const text = await response.text();
-  let data = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = null;
-    }
+  if (response.status === 401) {
+    dispatchUnauthorized();
   }
+
+  if (response.status === 204) {
+    return undefined;
+  }
+
+  const responseBody = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(errorMessageFromBody(data, response.status));
+    throw new ApiError(
+      response.status,
+      responseBody?.error ??
+        responseBody?.message ??
+        `Request failed (${response.status})`,
+      responseBody,
+    );
   }
-  return data;
+
+  return responseBody;
 }
 
-/**
- * Auth endpoints (#53 on the backend is not merged yet).
- * Contract assumed here: POST /api/auth/login { email, password } returns a
- * JWT (in `token`/`accessToken`, or a bare token) whose payload carries
- * { user_id, role }; POST /api/auth/register accepts the same identifying
- * fields plus `role`. The client is deliberately tolerant about the exact
- * response envelope until #53 locks it down.
- */
-export async function loginRequest(email, password) {
+// --- Auth endpoints (cookie sessions, see AuthContext) ---
+
+export function loginRequest(email, password) {
   return apiRequest('/api/auth/login', {
     method: 'POST',
     body: { email, password },
   });
 }
 
-export async function registerRequest(payload) {
-  return apiRequest('/api/auth/register', {
-    method: 'POST',
-    body: payload,
-  });
+export function registerRequest(payload) {
+  return apiRequest('/api/auth/register', { method: 'POST', body: payload });
 }
 
-/** Pull a token out of whatever envelope the auth endpoint returns. */
-export function extractToken(responseBody) {
-  if (!responseBody) return null;
-  if (typeof responseBody === 'string') return responseBody;
-  return (
-    responseBody.token ??
-    responseBody.accessToken ??
-    responseBody.access_token ??
-    responseBody.data?.token ??
-    responseBody.data?.accessToken ??
-    null
-  );
+export function getMeRequest() {
+  return apiRequest('/api/auth/me');
+}
+
+export function logoutRequest() {
+  return apiRequest('/api/auth/logout', { method: 'POST' });
 }
