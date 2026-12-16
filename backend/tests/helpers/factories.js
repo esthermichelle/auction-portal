@@ -142,6 +142,23 @@ export async function createStorageSite(overrides = {}, client = pool) {
   return { yardId: rows[0].yard_id };
 }
 
+export async function createGovernmentBody(overrides = {}, client = pool) {
+  const n = nextId();
+  const {
+    bodyName = `Ministry ${n}`,
+    contactInformation = `contact-${n}@gov.eg`,
+  } = overrides;
+
+  const { rows } = await client.query(
+    `INSERT INTO government_body (body_name, contact_information)
+     VALUES ($1, $2)
+     RETURNING body_id`,
+    [bodyName, contactInformation],
+  );
+
+  return { bodyId: rows[0].body_id };
+}
+
 export async function createLot(overrides = {}, client = pool) {
   const { lotType = 'SINGLE', lotStatus = 'AVAILABLE' } = overrides;
 
@@ -159,16 +176,20 @@ export async function createItem(overrides = {}, client = pool) {
   const n = nextId();
   const yardId = overrides.yardId ?? (await createStorageSite({}, client)).yardId;
   const lotId = overrides.lotId ?? (await createLot({}, client)).lotId;
-  const { itemType = 'CAR', description = `Asset item ${n}` } = overrides;
+  const {
+    itemType = 'CAR',
+    description = `Asset item ${n}`,
+    bodyId = null,
+  } = overrides;
 
   const { rows } = await client.query(
-    `INSERT INTO item (item_type, description, yard_id, lot_id)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO item (item_type, description, yard_id, lot_id, body_id)
+     VALUES ($1, $2, $3, $4, $5)
      RETURNING item_id`,
-    [itemType, description, yardId, lotId],
+    [itemType, description, yardId, lotId, bodyId],
   );
 
-  return { itemId: rows[0].item_id, itemType, yardId, lotId };
+  return { itemId: rows[0].item_id, itemType, yardId, lotId, bodyId };
 }
 
 export async function createSession(overrides = {}, client = pool) {
@@ -179,7 +200,7 @@ export async function createSession(overrides = {}, client = pool) {
     endTime = '2026-01-02T10:00:00Z',
     sessionStatus = 'DRAFT',
     depositAmount = '5000.00',
-    sessionType = 'STANDARD',
+    sessionType = 'SINGLE_VEHICLES',
   } = overrides;
 
   const { rows } = await client.query(

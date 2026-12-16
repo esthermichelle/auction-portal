@@ -44,6 +44,49 @@ describe('PostgreSQL schema constraints and partial unique indexes', () => {
     ).rejects.toMatchObject({ code: '23503' });
   });
 
+  it('enforces ck_item_item_status for IN_YARD and RELEASED only', async () => {
+    const item = await createItem({ itemType: 'CAR' });
+
+    await expect(
+      pool.query(
+        `UPDATE item SET item_status = 'RELEASED' WHERE item_id = $1`,
+        [item.itemId],
+      ),
+    ).resolves.toMatchObject({ rowCount: 1 });
+
+    await expect(
+      pool.query(
+        `UPDATE item SET item_status = 'UNKNOWN' WHERE item_id = $1`,
+        [item.itemId],
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'ck_item_item_status',
+    });
+  });
+
+  it('enforces case-insensitive uniqueness on car.chassis_number via uq_car_chassis_number_lower', async () => {
+    const firstCar = await createItem({ itemType: 'CAR' });
+    const secondCar = await createItem({ itemType: 'CAR' });
+
+    await pool.query(
+      `INSERT INTO car (item_id, item_type, chassis_number)
+       VALUES ($1, 'CAR', 'JTDBR32E120054321')`,
+      [firstCar.itemId],
+    );
+
+    await expect(
+      pool.query(
+        `INSERT INTO car (item_id, item_type, chassis_number)
+         VALUES ($1, 'CAR', 'jtdbr32e120054321')`,
+        [secondCar.itemId],
+      ),
+    ).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'uq_car_chassis_number_lower',
+    });
+  });
+
   it('allows EXPIRED verification_status for DEALER bidders only', async () => {
     const individual = await createBidder({ bidderType: 'INDIVIDUAL' });
     const dealer = await createBidder({ bidderType: 'DEALER' });

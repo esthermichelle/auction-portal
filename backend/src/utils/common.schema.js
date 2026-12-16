@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const POSITIVE_INT_REGEX = /^[1-9]\d*$/;
+const MAX_POSTGRES_BIGINT = '9223372036854775807';
 
 export const DEFAULT_PAGE = 1;
 export const DEFAULT_LIMIT = 20;
@@ -12,7 +13,14 @@ export const MAX_LIMIT = 100;
  */
 export const idField = z
   .string()
-  .regex(POSITIVE_INT_REGEX, 'Must be a positive integer ID');
+  .regex(POSITIVE_INT_REGEX, 'Must be a positive integer ID')
+  .refine(
+    (value) =>
+      value.length < MAX_POSTGRES_BIGINT.length ||
+      (value.length === MAX_POSTGRES_BIGINT.length &&
+        value <= MAX_POSTGRES_BIGINT),
+    'ID exceeds PostgreSQL BIGINT range',
+  );
 
 // enforces Full ISO-8601 date-time strings that include an explicit timezone (and it's 'z' for UTC)
 //rejects Timezone-less strings
@@ -44,17 +52,6 @@ export const paginationQuerySchema = z.object({
   }),
 });
 
-/**
- * @param {{ page: number, limit: number, totalItems: number }} input
- * @returns {{
- *   page: number,
- *   limit: number,
- *   totalItems: number,
- *   totalPages: number,
- *   hasNextPage: boolean,
- *   hasPrevPage: boolean
- * }}
- */
 export function buildPaginationMeta({ page, limit, totalItems }) {
   const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / limit);
 

@@ -33,6 +33,38 @@ export const VERIFICATION_STATUS_VALUES = Object.freeze(
   Object.values(VERIFICATION_STATUSES),
 );
 
+// --- Inventory & Lots ---
+
+export const LOT_TYPES = Object.freeze({
+  SINGLE: 'SINGLE',
+  BULK: 'BULK',
+  SCRAP: 'SCRAP',
+});
+
+export const LOT_TYPE_VALUES = Object.freeze(Object.values(LOT_TYPES));
+
+export const LOT_STATUSES = Object.freeze({
+  AVAILABLE: 'AVAILABLE',
+  LISTED: 'LISTED',
+  SOLD: 'SOLD',
+});
+
+export const LOT_STATUS_VALUES = Object.freeze(Object.values(LOT_STATUSES));
+
+export const ITEM_TYPES = Object.freeze({
+  CAR: 'CAR',
+  SCRAP: 'SCRAP',
+});
+
+export const ITEM_TYPE_VALUES = Object.freeze(Object.values(ITEM_TYPES));
+
+export const ITEM_STATUSES = Object.freeze({
+  IN_YARD: 'IN_YARD',
+  RELEASED: 'RELEASED',
+});
+
+export const ITEM_STATUS_VALUES = Object.freeze(Object.values(ITEM_STATUSES));
+
 // --- Auction Sessions ---
 
 export const SESSION_STATUSES = Object.freeze({
