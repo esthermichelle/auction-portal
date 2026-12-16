@@ -51,7 +51,7 @@ export function LoginPage() {
 
   return (
     <div className="auth-page">
-      <form className="auth-card" onSubmit={handleSubmit} noValidate={false}>
+      <form className="auth-card" onSubmit={handleSubmit}>
         <h1>Log in</h1>
         <ErrorMessage message={error} />
         {notice ? (
