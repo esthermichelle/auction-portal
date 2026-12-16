@@ -3,6 +3,8 @@ import {
   ApiError,
   apiRequest,
   getErrorMessage,
+  getMeRequest,
+  loginRequest,
   setCsrfToken,
 } from './client.js';
 
@@ -147,5 +149,50 @@ describe('api client', () => {
 
     expect(window.localStorage.setItem).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
+  });
+
+  it('skipUnauthorizedEvent suppresses the 401 event and preserves the CSRF token', async () => {
+    setCsrfToken('csrf-keep');
+    const onUnauthorized = vi.fn();
+    window.addEventListener('auth:unauthorized', onUnauthorized);
+    const fetchMock = vi.fn(async () => jsonResponse(401, { error: 'Invalid email or password' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: { email: 'a@example.com', password: 'wrong-password' },
+        skipUnauthorizedEvent: true,
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    // The option is consumed by apiRequest, never forwarded to fetch.
+    expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('skipUnauthorizedEvent');
+
+    // Token intact: the next unsafe request still carries it.
+    const okFetch = vi.fn(async () => jsonResponse(200, {}));
+    vi.stubGlobal('fetch', okFetch);
+    await apiRequest('/api/auth/logout', { method: 'POST' });
+    expect(okFetch.mock.calls[0][1].headers.get('X-CSRF-Token')).toBe('csrf-keep');
+
+    window.removeEventListener('auth:unauthorized', onUnauthorized);
+  });
+
+  it('loginRequest and getMeRequest suppress the unauthorized event on 401', async () => {
+    const onUnauthorized = vi.fn();
+    window.addEventListener('auth:unauthorized', onUnauthorized);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(401, { error: 'Authentication required' })),
+    );
+
+    await expect(loginRequest('a@example.com', 'wrong-password')).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(getMeRequest()).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    window.removeEventListener('auth:unauthorized', onUnauthorized);
   });
 });

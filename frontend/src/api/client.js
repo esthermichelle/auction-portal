@@ -70,7 +70,17 @@ function dispatchUnauthorized() {
 
 export async function apiRequest(
   path,
-  { method = 'GET', body, headers: customHeaders, ...options } = {},
+  {
+    method = 'GET',
+    body,
+    headers: customHeaders,
+    // Credential/bootstrap endpoints pass this so a 401 there (wrong
+    // password, or no session yet) does not dispatch the global
+    // auth:unauthorized event that clears an authenticated session.
+    // It is destructured here and never forwarded to fetch.
+    skipUnauthorizedEvent = false,
+    ...options
+  } = {},
 ) {
   const normalizedMethod = method.toUpperCase();
   const headers = new Headers(customHeaders);
@@ -101,7 +111,7 @@ export async function apiRequest(
           : JSON.stringify(body),
   });
 
-  if (response.status === 401) {
+  if (response.status === 401 && !skipUnauthorizedEvent) {
     dispatchUnauthorized();
   }
 
@@ -130,6 +140,7 @@ export function loginRequest(email, password) {
   return apiRequest('/api/auth/login', {
     method: 'POST',
     body: { email, password },
+    skipUnauthorizedEvent: true,
   });
 }
 
@@ -138,7 +149,7 @@ export function registerRequest(payload) {
 }
 
 export function getMeRequest() {
-  return apiRequest('/api/auth/me');
+  return apiRequest('/api/auth/me', { skipUnauthorizedEvent: true });
 }
 
 export function logoutRequest() {

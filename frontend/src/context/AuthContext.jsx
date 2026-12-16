@@ -71,11 +71,17 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
   const [sessionError, setSessionError] = useState('');
   const mountedRef = useRef(true);
+  // Bumped whenever a newer session operation starts (login, register,
+  // logout, unauthorized event, unmount). Async results captured under an
+  // older version must not touch state — e.g. a slow /api/auth/me 401 must
+  // never clear a session that a later login just established.
+  const sessionVersionRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      sessionVersionRef.current += 1;
     };
   }, []);
 
@@ -91,10 +97,13 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // Any 401 from the API client means the server session is gone.
+  // Any 401 from a normal authenticated API request means the server
+  // session is gone. Bump the version first so no in-flight bootstrap can
+  // resurrect the cleared session afterwards.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const handler = () => {
+      sessionVersionRef.current += 1;
       clearSession();
     };
     window.addEventListener('auth:unauthorized', handler);
@@ -102,27 +111,30 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   const refreshSession = useCallback(async () => {
+    const version = sessionVersionRef.current;
+    const isCurrent = () => mountedRef.current && version === sessionVersionRef.current;
     try {
-      const body = await apiRequest('/api/auth/me');
-      if (mountedRef.current) {
-        applySession(body);
-        setSessionError('');
-        setIsLoading(false);
-      }
+      // skipUnauthorizedEvent: AuthContext owns the bootstrap decision and
+      // only clears the user if this request is still current (see below).
+      const body = await apiRequest('/api/auth/me', { skipUnauthorizedEvent: true });
+      if (!isCurrent()) return body?.user ?? null;
+      applySession(body);
+      setSessionError('');
+      setIsLoading(false);
       return body?.user ?? null;
     } catch (err) {
-      if (mountedRef.current) {
-        setIsLoading(false);
-        if (err instanceof ApiError && err.status === 401) {
-          // Confirmed: no valid session.
-          clearSession();
-          setSessionError('');
-        } else {
-          // Server/network problem: do not claim the session expired.
-          setSessionError(
-            getErrorMessage(err, 'Could not restore your session. Please try again.'),
-          );
-        }
+      if (!isCurrent()) return null;
+      if (err?.name === 'AbortError') return null;
+      setIsLoading(false);
+      if (err instanceof ApiError && err.status === 401) {
+        // Confirmed: no valid session (and no newer login superseded us).
+        clearSession();
+        setSessionError('');
+      } else {
+        // Server/network problem: do not claim the session expired.
+        setSessionError(
+          getErrorMessage(err, 'Could not restore your session. Please try again.'),
+        );
       }
       return null;
     }
@@ -136,38 +148,57 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(
     async (email, password) => {
-      const body = await apiRequest('/api/auth/login', {
-        method: 'POST',
-        body: { email: typeof email === 'string' ? email.trim() : email, password },
-      });
-      applySession(body);
-      if (mountedRef.current) {
+      // Starting login invalidates any in-flight bootstrap/logout result.
+      const version = ++sessionVersionRef.current;
+      const isCurrent = () => mountedRef.current && version === sessionVersionRef.current;
+      try {
+        const body = await apiRequest('/api/auth/login', {
+          method: 'POST',
+          body: { email: typeof email === 'string' ? email.trim() : email, password },
+          // Wrong credentials are a form error, not a global logout event.
+          skipUnauthorizedEvent: true,
+        });
+        if (!isCurrent()) return body?.user ?? null;
+        applySession(body);
         setIsLoading(false);
         setSessionError('');
+        return body?.user ?? null;
+      } catch (err) {
+        // Unblock route guards even when login fails (the bootstrap that
+        // would have cleared loading was invalidated above).
+        if (isCurrent()) setIsLoading(false);
+        throw err;
       }
-      return body?.user ?? null;
     },
     [applySession],
   );
 
   const register = useCallback(
     async (payload) => {
-      const body = await apiRequest('/api/auth/register', {
-        method: 'POST',
-        body: payload,
-      });
-      // Registration creates an authenticated session server-side.
-      applySession(body);
-      if (mountedRef.current) {
+      const version = ++sessionVersionRef.current;
+      const isCurrent = () => mountedRef.current && version === sessionVersionRef.current;
+      try {
+        const body = await apiRequest('/api/auth/register', {
+          method: 'POST',
+          body: payload,
+        });
+        if (!isCurrent()) return body?.user ?? body ?? null;
+        // Registration creates an authenticated session server-side.
+        applySession(body);
         setIsLoading(false);
         setSessionError('');
+        return body?.user ?? body ?? null;
+      } catch (err) {
+        if (isCurrent()) setIsLoading(false);
+        throw err;
       }
-      return body?.user ?? body ?? null;
     },
     [applySession],
   );
 
   const logout = useCallback(async () => {
+    // Invalidate outstanding bootstrap/login/register operations.
+    sessionVersionRef.current += 1;
     try {
       await apiRequest('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -189,7 +220,11 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       isDefaulted,
       isDealerTaxExpired: dealerTaxExpired,
-      isReadOnly: Boolean(isDefaulted || dealerTaxExpired),
+      // Only DEFAULTED is globally read-only (backend requireActiveAccount).
+      // An expired dealer tax card blocks verification-dependent actions
+      // only (backend requireVerifiedBidder), so it is exposed separately
+      // via isDealerTaxExpired and must not disable unrelated mutations.
+      isReadOnly: isDefaulted,
       sessionError,
       login,
       register,
