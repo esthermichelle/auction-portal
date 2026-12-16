@@ -1,0 +1,418 @@
+import { apiRequest } from './client.js';
+
+// ---------------------------------------------------------------------------
+// Mock mode detection.
+//
+// Mock mode is development-only: it requires DEV mode and the explicit
+// VITE_BIDDER_MOCK=true opt-in. It is never enabled in production builds.
+// ---------------------------------------------------------------------------
+
+export function isMockMode() {
+  return Boolean(import.meta.env?.DEV) && import.meta.env.VITE_BIDDER_MOCK === 'true';
+}
+
+// Development-only mock eligibility override. It only affects the local
+// eligibility evaluation; it never modifies AuthContext or the real user
+// and is never sent to the real backend.
+export function isMockVerificationOverride() {
+  return isMockMode() && import.meta.env.VITE_BIDDER_MOCK_VERIFICATION === 'VERIFIED';
+}
+
+// Returns a (possibly overridden) user for eligibility evaluation only.
+// The authenticated user stored in AuthContext is never mutated.
+export function resolveEligibilityUser(user) {
+  if (!user || !isMockVerificationOverride()) return user;
+  return { ...user, verificationStatus: 'VERIFIED', mockVerificationOverride: true };
+}
+
+// ---------------------------------------------------------------------------
+// Error type for endpoints the real backend has not implemented yet.
+// ---------------------------------------------------------------------------
+
+export class ApiNotImplementedError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ApiNotImplementedError';
+  }
+}
+
+function notImplemented(endpoint) {
+  return new ApiNotImplementedError(
+    `${endpoint} is not implemented by the current backend. ` +
+      'Bidder dashboard functionality in mock mode is simulated and no real ' +
+      'transaction is performed.',
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Session status mapping.
+//
+// Real backend session statuses (backend/src/config/constants.js):
+//   DRAFT, PENDING_APPROVAL, SCHEDULED, LIVE, SUSPENDED, CLOSED, CANCELLED
+// Presentation statuses used by the bidder UI:
+//   SCHEDULED -> UPCOMING, LIVE -> OPEN, CLOSED/CANCELLED/SUSPENDED -> CLOSED
+// ---------------------------------------------------------------------------
+
+const JOINABLE_STATUSES = new Set(['OPEN', 'UPCOMING', 'SCHEDULED', 'LIVE']);
+
+export function sessionDisplayStatus(status) {
+  const value = String(status || '').toUpperCase();
+  // Presentation mappings: LIVE -> OPEN, SCHEDULED -> UPCOMING.
+  if (value === 'LIVE') return 'OPEN';
+  if (value === 'SCHEDULED') return 'UPCOMING';
+  if (JOINABLE_STATUSES.has(value)) return value;
+  if (value === 'CLOSED' || value === 'CANCELLED' || value === 'SUSPENDED') {
+    return 'CLOSED';
+  }
+  // DRAFT and PENDING_APPROVAL are not open for bidding yet.
+  return 'UPCOMING';
+}
+
+export function sessionAcceptsRegistrations(status) {
+  const value = String(status || '').toUpperCase();
+  return (
+    value === 'SCHEDULED' ||
+    value === 'LIVE' ||
+    value === 'OPEN'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Eligibility evaluation.
+//
+// The bidder verification enum is PENDING / VERIFIED / REJECTED / EXPIRED.
+// accountStatus must be ACTIVE (DEFAULTED accounts stay authenticated but
+// cannot perform restricted operations).
+// ---------------------------------------------------------------------------
+
+export function evaluateBidderEligibility(user, session) {
+  const checks = [];
+
+  if (!user) {
+    return {
+      eligible: false,
+      checks: [
+        {
+          key: 'auth',
+          passed: false,
+          reason: 'You must be signed in as a bidder.',
+        },
+      ],
+    };
+  }
+
+  const isBidder =
+    String(user.userRole || '').toUpperCase() === 'BIDDER';
+
+  checks.push({
+    key: 'role',
+    passed: isBidder,
+    reason: isBidder
+      ? 'Authenticated bidder account.'
+      : 'Only BIDDER accounts can participate.',
+  });
+
+  const status = String(user.accountStatus || '').toUpperCase();
+  const statusOk = status === 'ACTIVE';
+  checks.push({
+    key: 'accountStatus',
+    passed: statusOk,
+    reason: statusOk
+      ? 'Account status is ACTIVE.'
+      : status === 'DEFAULTED'
+        ? 'Account is DEFAULTED (read-only). Resolve outstanding settlements before bidding.'
+        : `Account status is ${status || 'UNKNOWN'} and cannot participate.`,
+  });
+
+  const verification =
+    String(user.verificationStatus || 'PENDING').toUpperCase();
+  const verified = verification === 'VERIFIED';
+  checks.push({
+    key: 'verification',
+    passed: verified,
+    reason: verified
+      ? 'Identity verification approved.'
+      : `Verification status is ${verification}. Approval is required before placing bids.`,
+  });
+
+  if (String(user.bidderType || '').toUpperCase() === 'DEALER') {
+    const expiryRaw = user.taxCardExpiryDate;
+    const expiryDate = expiryRaw ? new Date(`${expiryRaw}T23:59:59`) : null;
+    const taxValid = Boolean(
+      expiryDate &&
+      !Number.isNaN(expiryDate.getTime()) &&
+      expiryDate > new Date(),
+    );
+    checks.push({
+      key: 'taxCard',
+      passed: taxValid,
+      reason: taxValid
+        ? `Dealer tax card valid through ${expiryRaw}.`
+        : `Dealer tax card expired${expiryRaw ? ` on ${expiryRaw}` : ''}.`,
+    });
+  }
+
+  if (session?.allowedBidderTypes?.length) {
+    const allowed = session.allowedBidderTypes.includes(
+      String(user.bidderType || '').toUpperCase(),
+    );
+    checks.push({
+      key: 'bidderType',
+      passed: allowed,
+      reason: allowed
+        ? `Open to ${user.bidderType} bidders.`
+        : `This session is restricted to ${session.allowedBidderTypes.join(', ')} bidders.`,
+    });
+  }
+
+  const sessionJoinable = !session || JOINABLE_STATUSES.has(String(session.status || '').toUpperCase());
+  if (session) {
+    checks.push({
+      key: 'sessionStatus',
+      passed: sessionJoinable,
+      reason: sessionJoinable
+        ? `Session is ${session.status} for registration.`
+        : `Session is ${session.status} and no longer accepting registrations.`,
+    });
+  }
+
+  return {
+    eligible: checks.every((check) => check.passed),
+    checks,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Normalization helpers.
+//
+// The frontend model keeps both listingId and itemId for auction listings
+// (the bid table references listing_id, not item_id).
+// ---------------------------------------------------------------------------
+
+function toNumber(value, fallback = 0) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function toId(value) {
+  if (value === null || value === undefined) return null;
+  return String(value);
+}
+
+function normalizeListing(listing, index) {
+  const listingId = toId(listing?.listingId ?? listing?.listing_id);
+  const itemId = toId(listing?.itemId ?? listing?.item_id ?? listingId);
+  return {
+    listingId,
+    itemId,
+    lotNumber: listing?.lotNumber ? String(listing.lotNumber) : `Lot #${index + 1}`,
+    title: listing?.title ? String(listing.title) : `Listing ${listingId}`,
+    category: listing?.category ? String(listing.category) : listing?.lotType ? String(listing.lotType) : 'General',
+    condition: listing?.condition ? String(listing.condition) : listing?.listingStatus ? String(listing.listingStatus) : '—',
+    startingPrice: toNumber(listing?.startingPrice ?? listing?.starting_price),
+    minBidIncrement: toNumber(listing?.minBidIncrement ?? listing?.min_bid_increment, 0),
+    highestBid: toNumber(listing?.highestBid ?? listing?.highest_bid ?? 0),
+    highestBidderLabel: listing?.highestBidderLabel ?? null,
+    bidCount: toNumber(listing?.bidCount, 0),
+    isUserHighest: Boolean(listing?.isUserHighest),
+  };
+}
+
+// Normalizes a raw backend session (or a mock session) into the UI model.
+// Mock sessions are already in UI shape and pass through with light
+// normalization; live sessions are mapped from the repository columns.
+export function normalizeSession(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const status = raw.status !== undefined ? raw.status : raw.sessionStatus;
+  const endsAt = raw.endsAt ?? raw.endTime ?? null;
+  const depositRequired =
+    raw.depositRequired !== undefined ? raw.depositRequired : raw.depositAmount ?? null;
+  const items = Array.isArray(raw.items)
+    ? raw.items.map(normalizeListing)
+    : Array.isArray(raw.listings)
+      ? raw.listings.map(normalizeListing)
+      : [];
+
+  return {
+    sessionId: toId(raw.sessionId ?? raw.session_id),
+    title: raw.title ? String(raw.title) : `Auction session ${toId(raw.sessionId)}`,
+    authority: raw.authority ? String(raw.authority) : '—',
+    location: raw.location ? String(raw.location) : '—',
+    status: sessionDisplayStatus(status),
+    statusRaw: status ? String(status) : null,
+    endsAt,
+    depositRequired: depositRequired === null || depositRequired === undefined ? null : toNumber(depositRequired),
+    allowedBidderTypes: Array.isArray(raw.allowedBidderTypes)
+      ? raw.allowedBidderTypes.map((t) => String(t).toUpperCase())
+      : null,
+    registered: Boolean(raw.registered),
+    depositStatus: raw.depositStatus ? String(raw.depositStatus) : null,
+    items,
+  };
+}
+
+export function sessionsMatchFilters(sessions, filters = {}) {
+  const search = typeof filters.search === 'string' ? filters.search.trim().toLowerCase() : '';
+  const statusFilter = filters.status && filters.status !== 'ALL' ? String(filters.status).toUpperCase() : null;
+  return sessions.filter((session) => {
+    if (statusFilter && session.status !== statusFilter) return false;
+    if (!search) return true;
+    const haystack = [
+      session.title,
+      session.authority,
+      session.location,
+      session.sessionId,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(search);
+  });
+}
+
+// Minimum valid next bid for a listing, based on starting price and the
+// minimum bid increment. Never relies on HTML attributes.
+export function minimumNextBid(listing) {
+  const startingPrice = toNumber(listing?.startingPrice ?? listing?.starting_price, 0);
+  const increment = toNumber(listing?.minBidIncrement ?? listing?.min_bid_increment, 0);
+  const current = toNumber(listing?.highestBid ?? listing?.highest_bid, 0);
+  const base = current > 0 ? current : startingPrice;
+  if (!(base > 0) || !(increment > 0)) {
+    return Math.max(base, startingPrice);
+  }
+  // The next bid must be strictly greater than the current highest bid and
+  // must stay on an increment boundary.
+  const next = Math.ceil((base + increment) / increment) * increment;
+  return Math.max(next, base + increment);
+}
+
+export function validateBidAmount(listing, amount) {
+  const minNext = minimumNextBid(listing);
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+    return { valid: false, error: 'Enter a numeric bid amount.' };
+  }
+  if (amount < minNext) {
+    return {
+      valid: false,
+      error: `Bid amount must be at least ${minNext.toLocaleString('en-US')}.`,
+    };
+  }
+  return { valid: true, minNext };
+}
+
+// ---------------------------------------------------------------------------
+// API adapter.
+// ---------------------------------------------------------------------------
+
+async function loadMockApi() {
+  const mod = await import('./bidderMock.js');
+  return mod.mockBidderApi;
+}
+
+export async function fetchAuctionSessions(filters = {}) {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.fetchAuctionSessions(filters);
+  }
+
+  // The live backend exposes GET /api/sessions (paginated). Status filtering
+  // is applied on the normalized data because the route has no status
+  // query parameter.
+  const params = new URLSearchParams();
+  if (filters.search?.trim()) {
+    params.set('search', filters.search.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const body = await apiRequest(`/api/sessions${query}`);
+  const rawList = Array.isArray(body?.data)
+    ? body.data
+    : Array.isArray(body)
+      ? body
+      : [];
+  const sessions = rawList.map(normalizeSession).filter(Boolean);
+  return sessionsMatchFilters(sessions, filters);
+}
+
+export async function fetchSessionParticipation(sessionId) {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.fetchSessionParticipation(sessionId);
+  }
+  return apiRequest(
+    `/api/sessions/${encodeURIComponent(sessionId)}/participation`,
+  );
+}
+
+export async function registerForSession(sessionId, user) {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.registerForSession(sessionId, user);
+  }
+  return apiRequest(
+    `/api/sessions/${encodeURIComponent(sessionId)}/register`,
+    { method: 'POST' },
+  );
+}
+
+export async function placeBid(sessionId, listingId, amount, user, options = {}) {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.placeBid(sessionId, listingId, amount, user, options);
+  }
+  // The real route is POST /api/listings/:listingId/bids. The payload uses
+  // bidAmount (and confirmSelfOutbid for self-outbids).
+  return apiRequest(
+    `/api/listings/${encodeURIComponent(listingId)}/bids`,
+    {
+      method: 'POST',
+      body: {
+        bidAmount: Number(amount),
+        ...(options?.confirmSelfOutbid
+          ? { confirmSelfOutbid: true }
+          : {}),
+      },
+    },
+  );
+}
+
+export async function fetchMyParticipation(sessionId) {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.fetchSessionParticipation(sessionId);
+  }
+  return fetchSessionParticipation(sessionId);
+}
+
+export async function fetchMyWins() {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.fetchMyWins();
+  }
+  throw notImplemented('GET /api/bidder/wins');
+}
+
+export async function payForWin(winId, paymentDetails) {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.payForWin(winId, paymentDetails);
+  }
+  throw notImplemented('POST /api/payments');
+}
+
+export async function fetchMyReleasePasses() {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.fetchMyReleasePasses();
+  }
+  throw notImplemented('GET /api/release-passes');
+}
+
+export async function fetchMyDeposits() {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    return mock.fetchMyDeposits();
+  }
+  throw notImplemented('GET /api/deposits');
+}
