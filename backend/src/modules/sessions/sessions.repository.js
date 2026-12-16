@@ -1,0 +1,295 @@
+import { pool } from '../../db/pool.js';
+
+const SESSION_COLUMNS = `session_id, start_time, end_time, session_status,
+  deposit_amount, session_type, seller_id`;
+
+function mapSession(row) {
+  return {
+    sessionId: row.session_id,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    sessionStatus: row.session_status,
+    depositAmount: row.deposit_amount,
+    sessionType: row.session_type,
+    sellerId: row.seller_id,
+  };
+}
+
+function mapListing(row) {
+  return {
+    listingId: row.listing_id,
+    lotId: row.lot_id,
+    startingPrice: row.starting_price,
+    minBidIncrement: row.min_bid_increment,
+    listingStatus: row.listing_status,
+  };
+}
+
+export async function getTimeChecks(startTime, endTime, client = pool) {
+  const { rows } = await client.query(
+    `SELECT $2::timestamptz > $1::timestamptz AS valid_range,
+            $1::timestamptz > NOW() AS starts_in_future`,
+    [startTime, endTime],
+  );
+  return {
+    validRange: rows[0].valid_range,
+    startsInFuture: rows[0].starts_in_future,
+  };
+}
+
+export async function insertSession(
+  { sellerId, startTime, endTime, depositAmount, sessionType },
+  client = pool,
+) {
+  const { rows } = await client.query(
+    `INSERT INTO auction_session
+       (start_time, end_time, deposit_amount, session_type, seller_id)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING ${SESSION_COLUMNS}`,
+    [startTime, endTime, depositAmount, sessionType, sellerId],
+  );
+  return mapSession(rows[0]);
+}
+
+export async function lockSession(sessionId, client) {
+  const { rows } = await client.query(
+    `SELECT ${SESSION_COLUMNS}, start_time > NOW() AS starts_in_future
+     FROM auction_session
+     WHERE session_id = $1
+     FOR UPDATE`,
+    [sessionId],
+  );
+  return rows[0]
+    ? { ...mapSession(rows[0]), startsInFuture: rows[0].starts_in_future }
+    : null;
+}
+
+export async function updateSessionStatus(sessionId, status, client) {
+  const { rows } = await client.query(
+    `UPDATE auction_session SET session_status = $2
+     WHERE session_id = $1
+     RETURNING ${SESSION_COLUMNS}`,
+    [sessionId, status],
+  );
+  return rows[0] ? mapSession(rows[0]) : null;
+}
+
+export async function isPriceGreaterThanDeposit(price, deposit, client = pool) {
+  const { rows } = await client.query(
+    'SELECT $1::numeric > $2::numeric AS greater_than_deposit',
+    [price, deposit],
+  );
+  return rows[0].greater_than_deposit;
+}
+
+export async function lockLot(lotId, client) {
+  const { rows } = await client.query(
+    'SELECT lot_id, lot_type, lot_status FROM lot WHERE lot_id = $1 FOR UPDATE',
+    [lotId],
+  );
+  return rows[0]
+    ? {
+        lotId: rows[0].lot_id,
+        lotType: rows[0].lot_type,
+        lotStatus: rows[0].lot_status,
+      }
+    : null;
+}
+
+export async function insertListing(
+  { sessionId, lotId, startingPrice, minBidIncrement },
+  client,
+) {
+  const { rows } = await client.query(
+    `INSERT INTO auction_listing
+       (starting_price, min_bid_increment, lot_id, session_id)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (lot_id) WHERE listing_status IN (
+       'SCHEDULED', 'LIVE', 'PENDING_APPROVAL',
+       'AWAITING_DOWN_PAYMENT', 'AWAITING_FINAL_PAYMENT', 'PAID'
+     ) DO NOTHING
+     RETURNING listing_id, lot_id, session_id, starting_price,
+               min_bid_increment, listing_status`,
+    [startingPrice, minBidIncrement, lotId, sessionId],
+  );
+  return rows[0]
+    ? { ...mapListing(rows[0]), sessionId: rows[0].session_id }
+    : null;
+}
+
+export async function markLotListed(lotId, client) {
+  await client.query("UPDATE lot SET lot_status = 'LISTED' WHERE lot_id = $1", [
+    lotId,
+  ]);
+}
+
+export async function hasScheduledListing(sessionId, client = pool) {
+  const { rows } = await client.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM auction_listing
+       WHERE session_id = $1 AND listing_status = 'SCHEDULED'
+     ) AS has_listing`,
+    [sessionId],
+  );
+  return rows[0].has_listing;
+}
+
+// Count and page share a statement snapshot, including an empty page.
+export async function readSessions(
+  { role, userId = null, sessionId = null, limit, offset },
+  client = pool,
+) {
+  const { rows } = await client.query(
+    `WITH visible AS (
+       SELECT ${SESSION_COLUMNS}
+       FROM auction_session
+       WHERE (
+         $1::text = 'ADMIN'
+         OR ($1::text = 'SELLER' AND seller_id = $2::bigint)
+         OR ($1::text = 'PUBLIC' AND session_status NOT IN ('DRAFT', 'PENDING_APPROVAL'))
+       ) AND ($3::bigint IS NULL OR session_id = $3::bigint)
+     ), page AS (
+       SELECT ${SESSION_COLUMNS}
+       FROM visible
+       ORDER BY start_time, session_id
+       LIMIT $4 OFFSET $5::bigint
+     )
+     SELECT totals.total_items, s.session_id, s.start_time, s.end_time,
+            s.session_status, s.deposit_amount, s.session_type, s.seller_id,
+            COALESCE((
+              SELECT jsonb_agg(jsonb_build_object(
+                'listing_id', al.listing_id::text,
+                'lot_id', al.lot_id::text,
+                'lot_type', l.lot_type,
+                'starting_price', al.starting_price::text,
+                'min_bid_increment', al.min_bid_increment::text,
+                'listing_status', al.listing_status
+              ) ORDER BY al.listing_id)
+              FROM auction_listing al
+              JOIN lot l ON l.lot_id = al.lot_id
+              WHERE al.session_id = s.session_id
+            ), '[]'::jsonb) AS listings
+     FROM (SELECT COUNT(*) AS total_items FROM visible) totals
+     LEFT JOIN page s ON TRUE
+     ORDER BY s.start_time, s.session_id`,
+    [role, userId, sessionId, limit, offset],
+  );
+  return {
+    totalItems: Number(rows[0].total_items),
+    items: rows
+      .filter((row) => row.session_id !== null)
+      .map((row) => ({
+        ...mapSession(row),
+        listings: row.listings.map((listing) => ({
+          ...mapListing(listing),
+          lotType: listing.lot_type,
+        })),
+      })),
+  };
+}
+
+export async function hasInconsistentDeposits(sessionId, client) {
+  const { rows } = await client.query(
+    `SELECT (
+       EXISTS (
+         SELECT 1 FROM payment p
+         WHERE p.session_id = $1 AND p.payment_type = 'DEPOSIT'
+           AND (p.payment_status = 'PENDING' OR (
+             p.payment_status = 'PAID' AND NOT EXISTS (
+               SELECT 1 FROM participates_in pi
+               WHERE pi.session_id = p.session_id AND pi.bidder_id = p.bidder_id
+             )
+           ))
+       ) OR EXISTS (
+         SELECT 1 FROM participates_in pi
+         WHERE pi.session_id = $1 AND pi.refund_status = 'HELD'
+           AND NOT EXISTS (
+             SELECT 1 FROM payment p
+             WHERE p.session_id = pi.session_id AND p.bidder_id = pi.bidder_id
+               AND p.payment_type = 'DEPOSIT' AND p.payment_status = 'PAID'
+           )
+       )
+     ) AS invalid_payment_state`,
+    [sessionId],
+  );
+  return rows[0].invalid_payment_state;
+}
+
+export async function lockSessionListings(sessionId, client) {
+  const { rows } = await client.query(
+    `SELECT listing_id, lot_id, listing_status
+     FROM auction_listing WHERE session_id = $1
+     ORDER BY listing_id FOR UPDATE`,
+    [sessionId],
+  );
+  return rows.map((row) => ({
+    listingId: row.listing_id,
+    lotId: row.lot_id,
+    listingStatus: row.listing_status,
+  }));
+}
+
+export async function lockLots(lotIds, client) {
+  await client.query(
+    `SELECT lot_id FROM lot WHERE lot_id = ANY($1::bigint[])
+     ORDER BY lot_id FOR UPDATE`,
+    [lotIds],
+  );
+}
+
+export async function cancelListings(listingIds, client) {
+  await client.query(
+    `UPDATE auction_listing SET listing_status = 'CANCELLED'
+     WHERE listing_id = ANY($1::bigint[])`,
+    [listingIds],
+  );
+}
+
+export async function releaseLots(lotIds, client) {
+  await client.query(
+    `UPDATE lot l SET lot_status = 'AVAILABLE'
+     WHERE l.lot_id = ANY($1::bigint[]) AND l.lot_status = 'LISTED'
+       AND NOT EXISTS (
+         SELECT 1 FROM auction_listing al
+         WHERE al.lot_id = l.lot_id AND al.listing_status IN (
+           'SCHEDULED', 'LIVE', 'PENDING_APPROVAL',
+           'AWAITING_DOWN_PAYMENT', 'AWAITING_FINAL_PAYMENT', 'PAID'
+         )
+       )`,
+    [lotIds],
+  );
+}
+
+export async function markHeldDepositsEligible(sessionId, client) {
+  await client.query(
+    `UPDATE participates_in SET refund_status = 'ELIGIBLE'
+     WHERE session_id = $1 AND refund_status = 'HELD'`,
+    [sessionId],
+  );
+}
+
+export async function lockDueSessions(client) {
+  const { rows } = await client.query(
+    `SELECT s.session_id FROM auction_session s
+     WHERE s.session_status = 'SCHEDULED'
+       AND s.start_time <= NOW() AND s.end_time > NOW()
+       AND EXISTS (
+         SELECT 1 FROM auction_listing al
+         WHERE al.session_id = s.session_id AND al.listing_status = 'SCHEDULED'
+       ) AND NOT EXISTS (
+         SELECT 1 FROM auction_listing al
+         WHERE al.session_id = s.session_id
+           AND al.listing_status NOT IN ('SCHEDULED', 'CANCELLED')
+       )
+     ORDER BY s.session_id LIMIT 50 FOR UPDATE OF s SKIP LOCKED`,
+  );
+  return rows.map((row) => row.session_id);
+}
+
+export async function openScheduledListings(sessionId, client) {
+  await client.query(
+    `UPDATE auction_listing SET listing_status = 'LIVE'
+     WHERE session_id = $1 AND listing_status = 'SCHEDULED'`,
+    [sessionId],
+  );
+}

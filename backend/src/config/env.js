@@ -4,6 +4,11 @@ import { z } from 'zod';
 const envFile = process.env.NODE_ENV === 'test' ? '.env.test' : '.env';
 dotenv.config({ path: envFile });
 
+const DEFAULT_DEV_CORS_ORIGINS = [
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
@@ -18,20 +23,98 @@ const envSchema = z.object({
         value.startsWith('postgres://') || value.startsWith('postgresql://'),
       'DATABASE_URL must start with postgres:// or postgresql://',
     ),
+  CORS_ORIGINS: z.string().optional(),
+  SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(30),
+  SESSION_ABSOLUTE_TIMEOUT_HOURS: z.coerce.number().int().positive().default(8),
+  TRUST_PROXY: z.string().optional(),
 });
 
-const parsed = envSchema.safeParse(process.env);
+function parseCorsOrigins(rawValue, nodeEnv) {
+  if (!rawValue || rawValue.trim() === '') {
+    if (nodeEnv === 'production') {
+      throw new Error(
+        'Invalid environment configuration: CORS_ORIGINS is required in production',
+      );
+    }
+    return DEFAULT_DEV_CORS_ORIGINS;
+  }
 
-if (!parsed.success) {
-  const details = parsed.error.issues
-    .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
-    .join('; ');
-  throw new Error(`Invalid environment configuration: ${details}`);
+  const origins = rawValue.split(',').map((entry) => entry.trim());
+  for (const origin of origins) {
+    let url;
+    try {
+      url = new URL(origin);
+    } catch {
+      throw new Error(
+        `Invalid environment configuration: CORS_ORIGINS contains invalid origin "${origin}"`,
+      );
+    }
+
+    const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
+    if (!isHttp || url.origin !== origin) {
+      throw new Error(
+        `Invalid environment configuration: CORS_ORIGINS must contain exact http(s):// origins (got "${origin}")`,
+      );
+    }
+  }
+
+  return [...new Set(origins)];
 }
 
-//freeze makes it read only
-export const env = Object.freeze({
-  nodeEnv: parsed.data.NODE_ENV,
-  port: parsed.data.PORT,
-  databaseUrl: parsed.data.DATABASE_URL,
-});
+function parseTrustProxy(rawValue) {
+  if (rawValue === undefined) {
+    return false;
+  }
+
+  const value = rawValue.trim().toLowerCase();
+  if (value === 'false') return false;
+  if (value === 'true') return true;
+  if (/^\d+$/.test(value)) return Number(value);
+
+  throw new Error(
+    'Invalid environment configuration: TRUST_PROXY must be "true", "false", or a non-negative integer',
+  );
+}
+
+export function parseEnv(rawEnv) {
+  const parsed = envSchema.safeParse(rawEnv);
+
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${details}`);
+  }
+
+  const {
+    NODE_ENV,
+    PORT,
+    DATABASE_URL,
+    CORS_ORIGINS,
+    SESSION_IDLE_TIMEOUT_MINUTES,
+    SESSION_ABSOLUTE_TIMEOUT_HOURS,
+    TRUST_PROXY,
+  } = parsed.data;
+
+  if (SESSION_IDLE_TIMEOUT_MINUTES > SESSION_ABSOLUTE_TIMEOUT_HOURS * 60) {
+    throw new Error(
+      'Invalid environment configuration: SESSION_ABSOLUTE_TIMEOUT_HOURS must be at least SESSION_IDLE_TIMEOUT_MINUTES',
+    );
+  }
+
+  const corsOrigins = parseCorsOrigins(CORS_ORIGINS, NODE_ENV);
+  const trustProxy = parseTrustProxy(TRUST_PROXY);
+
+  // Freeze config so runtime code cannot mutate it
+  return Object.freeze({
+    nodeEnv: NODE_ENV,
+    port: PORT,
+    databaseUrl: DATABASE_URL,
+    corsOrigins: Object.freeze([...corsOrigins]),
+    sessionIdleTimeoutMinutes: SESSION_IDLE_TIMEOUT_MINUTES,
+    sessionAbsoluteTimeoutHours: SESSION_ABSOLUTE_TIMEOUT_HOURS,
+    trustProxy,
+  });
+}
+
+export const env = parseEnv(process.env);

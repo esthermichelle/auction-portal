@@ -20,13 +20,13 @@ const silentLogger = {
 
 export async function runTestMigrations(direction = 'up', { count } = {}) {
   const client = await pool.connect();
+  let runError;
 
   try {
     await assertTestDatabase(client);
 
     const migrationCount =
-      count ??
-      (direction === 'down' ? Number.POSITIVE_INFINITY : undefined);
+      count ?? (direction === 'down' ? Number.POSITIVE_INFINITY : undefined);
 
     return await runner({
       dbClient: client,
@@ -36,8 +36,14 @@ export async function runTestMigrations(direction = 'up', { count } = {}) {
       count: migrationCount,
       logger: silentLogger,
     });
+  } catch (err) {
+    runError = err;
+    throw err;
   } finally {
-    client.release();
+    // A failed migration leaves this connection inside an aborted transaction
+    // and still holding node-pg-migrate's session advisory lock, so destroy it
+    // (release(err)) instead of handing it back to the pool for later queries.
+    client.release(runError);
   }
 }
 
