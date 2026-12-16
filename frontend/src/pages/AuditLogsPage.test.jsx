@@ -178,7 +178,9 @@ describe('AuditLogsPage', () => {
     installFetch({ list: [USER_LOG, SESSION_LOG] });
     render(<AuditLogsPage />);
 
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
     expect(screen.getByText('admin@example.com')).toBeTruthy();
     expect(screen.getByText('bidder42@example.com')).toBeTruthy();
     expect(screen.getByText('System')).toBeTruthy();
@@ -246,7 +248,9 @@ describe('AuditLogsPage', () => {
     });
     render(<AuditLogsPage />);
 
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
     const prev = screen.getByRole('button', { name: /previous/i });
     const next = screen.getByRole('button', { name: /^next$/i });
     expect(prev.disabled).toBe(true);
@@ -263,7 +267,9 @@ describe('AuditLogsPage', () => {
     installFetch({ list: [USER_LOG], detail: USER_LOG });
     render(<AuditLogsPage />);
 
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
     fireEvent.click(screen.getByRole('button', { name: /view details for log 1/i }));
 
     await waitFor(() => expect(screen.getByText('Documents verified')).toBeTruthy());
@@ -299,7 +305,9 @@ describe('AuditLogsPage', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<AuditLogsPage />);
 
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
     fireEvent.click(screen.getByRole('button', { name: /view details for log 1/i }));
 
     await waitFor(() => expect(screen.getAllByText(/Audit log not found/i).length).toBeGreaterThan(0));
@@ -373,7 +381,9 @@ describe('AuditLogsPage', () => {
   it('ignores a stale list response that resolves after a newer one', async () => {
     const { pendingLists } = installDeferredFetch({ list: [USER_LOG] });
     render(<AuditLogsPage />);
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
 
     // Request A: next page with the still-applied (empty) filters.
     fireEvent.change(screen.getByLabelText(/actor type/i), {
@@ -412,7 +422,9 @@ describe('AuditLogsPage', () => {
   it('ignores a stale list error that arrives after a newer success', async () => {
     const { pendingLists } = installDeferredFetch({ list: [USER_LOG] });
     render(<AuditLogsPage />);
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /^next$/i }));
     await waitFor(() => expect(pendingLists.length).toBe(1));
@@ -438,7 +450,9 @@ describe('AuditLogsPage', () => {
   it('invalidates outstanding list requests when unmounted', async () => {
     const { pendingLists } = installDeferredFetch({ list: [USER_LOG] });
     const { unmount, container } = render(<AuditLogsPage />);
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /^next$/i }));
     await waitFor(() => expect(pendingLists.length).toBe(1));
@@ -455,7 +469,9 @@ describe('AuditLogsPage', () => {
   it('keeps the newest detail selected when an older detail resolves late', async () => {
     const { pendingDetails } = installDeferredFetch({ list: [USER_LOG, SESSION_LOG] });
     render(<AuditLogsPage />);
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /view details for log 1/i }));
     await waitFor(() => expect(pendingDetails.length).toBe(1));
@@ -477,7 +493,9 @@ describe('AuditLogsPage', () => {
   it('does not reopen the drawer when a detail request resolves after closing', async () => {
     const { pendingDetails } = installDeferredFetch({ list: [USER_LOG] });
     render(<AuditLogsPage />);
-    await waitFor(() => expect(screen.getByText('APPROVE_BIDDER_VERIFICATION')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /view details for log 1/i }));
     await waitFor(() => expect(pendingDetails.length).toBe(1));
