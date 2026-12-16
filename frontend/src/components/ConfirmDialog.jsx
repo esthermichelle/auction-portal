@@ -1,3 +1,10 @@
+import { useEffect, useId, useRef } from 'react';
+
+/**
+ * Accessible confirmation dialog built on the native <dialog> element:
+ * showModal() traps focus and makes the background inert, Escape fires
+ * `cancel`, and focus is restored to the element that opened the dialog.
+ */
 export function ConfirmDialog({
   open,
   title = 'Are you sure?',
@@ -7,22 +14,106 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
-  if (!open) return null;
+  const titleId = useId();
+  const dialogRef = useRef(null);
+  const cancelRef = useRef(null);
+  const previouslyFocusedRef = useRef(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+
+    if (open) {
+      if (!wasOpenRef.current) {
+        previouslyFocusedRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      wasOpenRef.current = true;
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') {
+          try {
+            dialog.showModal();
+          } catch {
+            dialog.setAttribute('open', '');
+          }
+        } else {
+          dialog.setAttribute('open', '');
+        }
+      }
+      cancelRef.current?.focus();
+    } else if (dialog.open) {
+      if (typeof dialog.close === 'function') {
+        try {
+          dialog.close();
+        } catch {
+          dialog.removeAttribute('open');
+        }
+      } else {
+        dialog.removeAttribute('open');
+      }
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        previouslyFocusedRef.current?.focus?.();
+        previouslyFocusedRef.current = null;
+      }
+    }
+
+    return undefined;
+  }, [open]);
+
+  // Restore focus if unmounted while open.
+  useEffect(
+    () => () => {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        previouslyFocusedRef.current?.focus?.();
+      }
+    },
+    [],
+  );
+
+  function handleCancel(event) {
+    // Native Escape handling: stop the default close and let React state
+    // (via onCancel) drive closing so focus restoration runs consistently.
+    event.preventDefault();
+    onCancel?.();
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancel?.();
+    }
+  }
 
   return (
-    <div className="confirm-overlay" role="presentation">
-      <div className="confirm-dialog" role="dialog" aria-modal="true" aria-label={title}>
-        <h2>{title}</h2>
-        {message ? <p>{message}</p> : null}
-        <div className="confirm-actions">
-          <button type="button" onClick={onCancel}>
-            {cancelLabel}
-          </button>
-          <button type="button" className="danger" onClick={onConfirm}>
-            {confirmLabel}
-          </button>
+    <dialog
+      ref={dialogRef}
+      className="confirm-dialog-element"
+      aria-labelledby={titleId}
+      onCancel={handleCancel}
+      onKeyDown={handleKeyDown}
+    >
+      {open ? (
+        <div className="confirm-dialog">
+          <h2 id={titleId}>{title}</h2>
+          {message ? <p>{message}</p> : null}
+          <div className="confirm-actions">
+            <button
+              type="button"
+              ref={cancelRef}
+              className="secondary"
+              onClick={onCancel}
+            >
+              {cancelLabel}
+            </button>
+            <button type="button" className="danger" onClick={onConfirm}>
+              {confirmLabel}
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
+      ) : null}
+    </dialog>
   );
 }
