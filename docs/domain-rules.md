@@ -12,20 +12,21 @@ Every registered `USER` holds **exactly one** role (`ADMIN`, `SELLER`, or `BIDDE
   - Create other Admin accounts and Seller accounts.
   - Manage `SELLER` and `BIDDER` account statuses (`ACTIVE`, `SUSPENDED`, `BANNED`, and manual offline restoration of `BANNED` / `DEFAULTED` accounts). **v1 rule:** Admins can create Admins, but status changes never target an `ADMIN` account (`403`); Admin-on-Admin suspension/banning is deferred post-v1.
   - Review and approve/reject Bidder verification documents.
+  - Manage `STORAGE_SITE` and `GOVERNMENT_BODY` reference records (create, edit anytime, and delete only when unreferenced by any `ITEM`).
   - Review and approve Seller-created auction sessions (`DRAFT` -> `PENDING_APPROVAL` -> `SCHEDULED`).
   - Monitor `LIVE` sessions (`MONITORS`) and suspend, cancel, or extend `end_time`.
   - View `AUDIT_LOG` (`USER_LOG` and `SESSION_LOG`).
 - **Seller** *(General Authority for Governmental Services agent)*:
-  - Create `CAR` and `SCRAP` items at a `STORAGE_SITE` (`yard_id`), optionally linked to a `GOVERNMENT_BODY` (`body_id`).
-  - Group items into `LOT` records (`SINGLE`, `BULK`, `SCRAP`).
-  - Create auction sessions (`session_type`, `start_time`, `end_time`, `deposit_amount`) and submit for Admin approval.
-  - Add `AUCTION_LISTING` rows (`starting_price`, `min_bid_increment`), and re-list `AVAILABLE` lots in new sessions.
+  - Create `LOT` records with initial `CAR` or `SCRAP` items at a single `STORAGE_SITE` (`yard_id`), optionally linked to a `GOVERNMENT_BODY` (`body_id`): `SINGLE` = 1 `CAR`, `BULK` = >= 2 `CAR`s, `SCRAP` = >= 1 `SCRAP` (case-insensitive unique `car.chassis_number`).
+  - Edit `AVAILABLE` lot yard assignments and item specs; add/remove items or delete a lot only while `AVAILABLE` and never referenced by any `AUCTION_LISTING` (preserving lot composition minimums).
+  - Create auction sessions (`session_type`: `SINGLE_VEHICLES` or `BULK_AND_SCRAP`, `start_time`, `end_time`, `deposit_amount`) and submit for Admin approval.
+  - Add `AUCTION_LISTING` rows (`starting_price > deposit_amount`, `min_bid_increment`) matching the session type (`SINGLE_VEHICLES` -> `SINGLE` lots only; `BULK_AND_SCRAP` -> `BULK` or `SCRAP` lots only), and re-list `AVAILABLE` lots in new sessions.
   - Approve or reject winning bids after a session closes.
   - Issue and approve a `RELEASE_PASS` per fully `PAID` listing.
 - **Bidder** *(strictly either `INDIVIDUAL_BIDDER` or `DEALER_BIDDER`)*:
-  - Must be verified by an Admin (`verification_status = 'VERIFIED'`, plus an unexpired tax card for Dealers) before joining sessions or bidding (see [`verification_status`](#verification_status-bidder) below).
-  - Register for a `SCHEDULED` session (`PARTICIPATES_IN`) by paying the session's `DEPOSIT`.
-  - Bid in `LIVE` sessions respecting `min_bid_increment`.
+  - Must be verified by an Admin (`verification_status = 'VERIFIED'`, plus an unexpired tax card for Dealers) before joining sessions or bidding (see [`verification_status`](#verification_status-bidder) below). `SINGLE_VEHICLES` sessions are open to verified `INDIVIDUAL` and `DEALER` bidders; `BULK_AND_SCRAP` sessions are open to verified `DEALER` bidders only.
+  - Register for a `SCHEDULED` session (`PARTICIPATES_IN`, strictly before `start_time`) by paying the session's `DEPOSIT`.
+  - Bid in `LIVE` sessions respecting `min_bid_increment`. Self-outbidding is rejected (`409`) by default unless explicitly confirmed (`confirmSelfOutbid: true`). Public bid history is anonymized (no bidder identity exposed).
   - Pay 30% down payment and 70% final balance before their respective `due_date`s.
   - Download `RELEASE_PASS` for each fully `PAID` listing.
 
@@ -111,6 +112,15 @@ Every registered `USER` holds **exactly one** role (`ADMIN`, `SELLER`, or `BIDDE
 - `listing_status` in `SCHEDULED`, `LIVE`, `PENDING_APPROVAL`, `AWAITING_DOWN_PAYMENT`, `AWAITING_FINAL_PAYMENT` -> `lot_status = 'LISTED'`
 - `listing_status = 'PAID'` -> `lot_status = 'SOLD'`
 - `listing_status` in `UNSOLD`, `REJECTED`, `DEFAULTED`, `CANCELLED` -> `lot_status = 'AVAILABLE'`
+
+---
+
+### `item_status` (`ITEM`)
+
+| `item_status` | Meaning | Allowed Next States |
+| :--- | :--- | :--- |
+| `IN_YARD` | Asset is stored at its `STORAGE_SITE` (default on creation; read-only via inventory endpoints). | `RELEASED` |
+| `RELEASED` | Listing settled and `RELEASE_PASS` issued by Seller (Phase 5). | *(terminal)* |
 
 ---
 

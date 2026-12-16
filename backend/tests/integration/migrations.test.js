@@ -31,6 +31,7 @@ const EXPECTED_TABLES = [
 const AUTH_MIGRATION = '1797086273082_add-auth-sessions';
 const DEFAULTED_MIGRATION = '1797257974454_add-defaulted-account-status';
 const BIDDING_MIGRATION = '1797318536855_add-bidding-rules';
+const INVENTORY_MIGRATION = '1797442170266_add-inventory-constraints';
 
 const AUTH_INDEXES = [
   'idx_user_sessions_expires_at',
@@ -110,6 +111,37 @@ async function expectBiddingIndex() {
   expect(definition).toContain('(listing_id, bid_amount)');
 }
 
+async function findItemStatusCheck() {
+  const { rows } = await pool.query(
+    `SELECT pg_get_constraintdef(oid) AS definition
+     FROM pg_constraint
+     WHERE contype = 'c'
+       AND conname = 'ck_item_item_status'`,
+  );
+  return rows[0]?.definition ?? null;
+}
+
+async function findChassisNumberIndex() {
+  const { rows } = await pool.query(
+    `SELECT indexdef FROM pg_indexes
+     WHERE schemaname = 'public' AND tablename = 'car'
+       AND indexname = 'uq_car_chassis_number_lower'`,
+  );
+  return rows[0]?.indexdef ?? null;
+}
+
+async function expectInventoryConstraints() {
+  const checkDef = await findItemStatusCheck();
+  expect(checkDef).toContain("'IN_YARD'");
+  expect(checkDef).toContain("'RELEASED'");
+
+  const indexDef = await findChassisNumberIndex();
+  expect(indexDef).toContain(
+    'CREATE UNIQUE INDEX uq_car_chassis_number_lower',
+  );
+  expect(indexDef).toContain('lower(chassis_number)');
+}
+
 async function listAppliedMigrations() {
   const { rows } = await pool.query('SELECT name FROM pgmigrations ORDER BY id DESC');
   return rows.map((row) => row.name);
@@ -138,16 +170,20 @@ describe('SQL migrations (up -> down -> up)', () => {
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     expect(await listAuthIndexes()).toEqual(AUTH_INDEXES);
     await expectBiddingIndex();
+    await expectInventoryConstraints();
 
     await runTestMigrations('down');
     expect(await listPublicTables()).toEqual([]);
     expect(await listAuthIndexes()).toEqual([]);
     expect(await findBiddingIndex()).toBeNull();
+    expect(await findItemStatusCheck()).toBeNull();
+    expect(await findChassisNumberIndex()).toBeNull();
 
     await runTestMigrations('up');
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     expect(await listAuthIndexes()).toEqual(AUTH_INDEXES);
     await expectBiddingIndex();
+    await expectInventoryConstraints();
   });
 
   it('rolls back and re-applies the auth sessions migration cleanly on its own', async () => {
@@ -219,5 +255,21 @@ describe('SQL migrations (up -> down -> up)', () => {
     await expectBiddingIndex();
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     await expectDefaultedStatusChecks();
+  });
+
+  it('rolls back and re-applies the inventory constraints migration on its own', async () => {
+    await runTestMigrations('up');
+    await expectInventoryConstraints();
+
+    await rollbackTo(INVENTORY_MIGRATION);
+    expect(await findItemStatusCheck()).toBeNull();
+    expect(await findChassisNumberIndex()).toBeNull();
+    expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
+    await expectBiddingIndex();
+
+    await runTestMigrations('up');
+    await expectInventoryConstraints();
+    expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
+    await expectBiddingIndex();
   });
 });

@@ -10,8 +10,10 @@ import { createRateLimiters } from './middlewares/rateLimiters.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { bidsRouter } from './modules/bids/bids.routes.js';
+import { governmentBodiesRouter } from './modules/government-bodies/government-bodies.routes.js';
 import { participationsRouter } from './modules/participations/participations.routes.js';
 import { sessionsRouter } from './modules/sessions/sessions.routes.js';
+import { storageSitesRouter } from './modules/storage-sites/storage-sites.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 
 export function createApp({
@@ -65,6 +67,8 @@ export function createApp({
 
   app.use('/api/auth', authRouter);
   app.use('/api/audit-logs', auditRouter);
+  app.use('/api/storage-sites', storageSitesRouter);
+  app.use('/api/government-bodies', governmentBodiesRouter);
   app.use('/api', participationsRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/sessions', sessionsRouter);

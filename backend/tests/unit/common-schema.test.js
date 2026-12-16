@@ -8,13 +8,13 @@ import {
 
 describe('common.schema', () => {
   describe('idField', () => {
-    it('accepts valid positive integer ID strings', () => {
-      for (const value of ['1', '42', '100000']) {
+    it('accepts valid positive integer ID strings up to PostgreSQL BIGINT max', () => {
+      for (const value of ['1', '42', '100000', '9223372036854775807']) {
         expect(idField.parse(value)).toBe(value);
       }
     });
 
-    it('rejects zero, negative, padded, decimal, non-numeric, and non-string values', () => {
+    it('rejects zero, negative, oversized BIGINT, padded, decimal, non-numeric, and non-string values', () => {
       const invalidValues = [
         '',
         '0',
@@ -23,6 +23,8 @@ describe('common.schema', () => {
         '1.5',
         ' 1 ',
         'abc',
+        '9223372036854775808',
+        '99999999999999999999',
         123,
         null,
         undefined,

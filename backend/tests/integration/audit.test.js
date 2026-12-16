@@ -443,7 +443,7 @@ describe('Audit module integration (helpers + /api/audit-logs)', () => {
           newSessionStatus: 'LIVE',
           session: {
             sessionId: session2.sessionId,
-            sessionType: 'STANDARD',
+            sessionType: 'SINGLE_VEHICLES',
             sessionStatus: 'SCHEDULED',
             sellerId: session2.sellerId,
             startTime: expect.any(String),
