@@ -1,14 +1,17 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
+import { LoadingState } from './components/LoadingState.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 import { homePathForRole, useAuth } from './context/AuthContext.jsx';
+import { AuditLogsPage } from './pages/AuditLogsPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
 import { RegisterPage } from './pages/RegisterPage.jsx';
 import { RoleHomePage } from './pages/RoleHomePage.jsx';
+import { UnauthorizedPage } from './pages/UnauthorizedPage.jsx';
 
 function RoleHome({ role }) {
   return (
-    <ProtectedRoute role={role}>
+    <ProtectedRoute allowedRoles={[role]}>
       <Layout>
         <RoleHomePage role={role} />
       </Layout>
@@ -16,12 +19,25 @@ function RoleHome({ role }) {
   );
 }
 
+function AdminAuditLogs() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout>
+        <AuditLogsPage />
+      </Layout>
+    </ProtectedRoute>
+  );
+}
+
 function HomeRedirect() {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
+  if (isLoading) {
+    return <LoadingState label="Restoring your session…" />;
+  }
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
-  return <Navigate to={homePathForRole(user?.role)} replace />;
+  return <Navigate to={homePathForRole(user?.userRole)} replace />;
 }
 
 export function App() {
@@ -29,10 +45,12 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/unauthorized" element={<UnauthorizedPage />} />
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/bidder" element={<RoleHome role="BIDDER" />} />
       <Route path="/seller" element={<RoleHome role="SELLER" />} />
       <Route path="/admin" element={<RoleHome role="ADMIN" />} />
+      <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

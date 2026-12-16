@@ -1,23 +1,28 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
-  decodeTokenPayload,
-  extractToken,
-  getStoredToken,
-  loginRequest,
-  registerRequest,
-  storeToken,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ApiError,
+  apiRequest,
+  getErrorMessage,
+  setCsrfToken,
 } from '../api/client.js';
 
-const USER_STORAGE_KEY = 'auth_user';
-
-const AuthContext = createContext(null);
+export const AuthContext = createContext(null);
 
 export function normalizeRole(role) {
   return typeof role === 'string' ? role.trim().toUpperCase() : '';
 }
 
 export function homePathForRole(role) {
-  switch (normalizeRole(role)) {
+  const value = role && typeof role === 'object' ? role.userRole : role;
+  switch (normalizeRole(value)) {
     case 'ADMIN':
       return '/admin';
     case 'SELLER':
@@ -29,88 +34,179 @@ export function homePathForRole(role) {
   }
 }
 
-function readStoredUser() {
-  try {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+function parseExpiryDate(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const trimmed = value.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnly) {
+    const [, y, m, d] = dateOnly.map(Number);
+    const time = Date.UTC(y, m - 1, d);
+    const date = new Date(time);
+    if (
+      date.getUTCFullYear() !== y ||
+      date.getUTCMonth() !== m - 1 ||
+      date.getUTCDate() !== d
+    ) {
+      return null;
+    }
+    return time;
   }
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
-function userFromResponse(responseBody, token) {
-  if (responseBody && typeof responseBody === 'object' && responseBody.user) {
-    return responseBody.user;
-  }
-  const payload = token ? decodeTokenPayload(token) : null;
-  if (!payload) return null;
-  return {
-    user_id: payload.user_id ?? payload.userId ?? payload.sub,
-    email: payload.email ?? undefined,
-    role: payload.role ?? payload.user_role,
-  };
+export function isDealerTaxCardExpired(user) {
+  if (!user || user.bidderType !== 'DEALER') return false;
+  const expiry = parseExpiryDate(user.taxCardExpiryDate);
+  if (expiry === null) return false;
+  const now = new Date();
+  // Expired only once the calendar day is past the expiry date (UTC), so a
+  // card expiring today is not flagged this morning.
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return expiry < todayUtc;
 }
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => getStoredToken());
-  const [user, setUser] = useState(() => {
-    const stored = readStoredUser();
-    if (stored) return stored;
-    const storedToken = getStoredToken();
-    return storedToken ? userFromResponse(null, storedToken) : null;
-  });
+  const [user, setUser] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [sessionError, setSessionError] = useState('');
+  const mountedRef = useRef(true);
 
-  const persistSession = useCallback((nextToken, nextUser) => {
-    storeToken(nextToken);
-    if (nextUser) {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser));
-    } else {
-      localStorage.removeItem(USER_STORAGE_KEY);
-    }
-    setToken(nextToken);
-    setUser(nextUser);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
+
+  const clearSession = useCallback(() => {
+    setCsrfToken(null);
+    setUser(null);
+  }, []);
+
+  const applySession = useCallback((body) => {
+    if (body && typeof body === 'object') {
+      if (body.user) setUser(body.user);
+      if (typeof body.csrfToken === 'string') setCsrfToken(body.csrfToken);
+    }
+  }, []);
+
+  // Any 401 from the API client means the server session is gone.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handler = () => {
+      clearSession();
+    };
+    window.addEventListener('auth:unauthorized', handler);
+    return () => window.removeEventListener('auth:unauthorized', handler);
+  }, [clearSession]);
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const body = await apiRequest('/api/auth/me');
+      if (mountedRef.current) {
+        applySession(body);
+        setSessionError('');
+        setIsLoading(false);
+      }
+      return body?.user ?? null;
+    } catch (err) {
+      if (mountedRef.current) {
+        setIsLoading(false);
+        if (err instanceof ApiError && err.status === 401) {
+          // Confirmed: no valid session.
+          clearSession();
+          setSessionError('');
+        } else {
+          // Server/network problem: do not claim the session expired.
+          setSessionError(
+            getErrorMessage(err, 'Could not restore your session. Please try again.'),
+          );
+        }
+      }
+      return null;
+    }
+  }, [applySession, clearSession]);
+
+  // Session bootstrap on application start (HttpOnly cookie is sent by the
+  // browser; JavaScript never reads it).
+  useEffect(() => {
+    refreshSession();
+  }, [refreshSession]);
 
   const login = useCallback(
     async (email, password) => {
-      const body = await loginRequest(email, password);
-      const nextToken = extractToken(body);
-      if (!nextToken) {
-        throw new Error('Login response did not include a token');
+      const body = await apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: { email: typeof email === 'string' ? email.trim() : email, password },
+      });
+      applySession(body);
+      if (mountedRef.current) {
+        setIsLoading(false);
+        setSessionError('');
       }
-      const nextUser = userFromResponse(body, nextToken);
-      persistSession(nextToken, nextUser);
-      return nextUser;
+      return body?.user ?? null;
     },
-    [persistSession],
+    [applySession],
   );
 
   const register = useCallback(
     async (payload) => {
-      const body = await registerRequest(payload);
-      const nextToken = extractToken(body);
-      if (nextToken) {
-        persistSession(nextToken, userFromResponse(body, nextToken));
+      const body = await apiRequest('/api/auth/register', {
+        method: 'POST',
+        body: payload,
+      });
+      // Registration creates an authenticated session server-side.
+      applySession(body);
+      if (mountedRef.current) {
+        setIsLoading(false);
+        setSessionError('');
       }
-      return body;
+      return body?.user ?? body ?? null;
     },
-    [persistSession],
+    [applySession],
   );
 
-  const logout = useCallback(() => {
-    persistSession(null, null);
-  }, [persistSession]);
+  const logout = useCallback(async () => {
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Handle failure gracefully: the local session is cleared either way
+      // (a 401 also clears it via the unauthorized listener).
+    } finally {
+      clearSession();
+      if (mountedRef.current) setIsLoading(false);
+    }
+  }, [clearSession]);
+
+  const isDefaulted = user?.accountStatus === 'DEFAULTED';
+  const dealerTaxExpired = isDealerTaxCardExpired(user);
 
   const value = useMemo(
     () => ({
-      token,
       user,
-      isAuthenticated: Boolean(token && user),
+      isLoading,
+      isAuthenticated: Boolean(user),
+      isDefaulted,
+      isDealerTaxExpired: dealerTaxExpired,
+      isReadOnly: Boolean(isDefaulted || dealerTaxExpired),
+      sessionError,
       login,
       register,
       logout,
+      refreshSession,
     }),
-    [token, user, login, register, logout],
+    [
+      user,
+      isLoading,
+      isDefaulted,
+      dealerTaxExpired,
+      sessionError,
+      login,
+      register,
+      logout,
+      refreshSession,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

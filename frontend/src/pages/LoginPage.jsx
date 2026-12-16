@@ -1,8 +1,19 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { getErrorMessage } from '../api/client.js';
 import { ErrorMessage } from '../components/ErrorMessage.jsx';
-import { LoadingState } from '../components/LoadingState.jsx';
 import { homePathForRole, useAuth } from '../context/AuthContext.jsx';
+
+function homeForFrom(from, userRole) {
+  const home = homePathForRole(userRole);
+  if (!from || typeof from !== 'string') return home;
+  if (from === '/login' || from === '/register') return home;
+  // Do not bounce a freshly logged-in user into another role's area.
+  if (from.startsWith('/admin') && userRole !== 'ADMIN') return home;
+  if (from.startsWith('/seller') && userRole !== 'SELLER') return home;
+  if (from.startsWith('/bidder') && userRole !== 'BIDDER') return home;
+  return from;
+}
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -12,19 +23,27 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const notice = location.state?.message ?? '';
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (submitting) return;
     setError('');
     setSubmitting(true);
     try {
+      // Never trim the password; the backend preserves it verbatim.
       const user = await login(email.trim(), password);
-      const from = location.state?.from;
-      navigate(from && from !== '/login' ? from : homePathForRole(user?.role), {
-        replace: true,
-      });
+      navigate(homeForFrom(location.state?.from, user?.userRole), { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      if (err?.status === 429) {
+        setError('Too many login attempts. Please wait a moment before trying again.');
+      } else if (err?.status === 401) {
+        setError(getErrorMessage(err, 'Invalid email or password.'));
+      } else if (err?.status === 403) {
+        setError(getErrorMessage(err, 'Account is not active. Please contact support.'));
+      } else {
+        setError(getErrorMessage(err, 'Login failed. Please try again.'));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -32,9 +51,14 @@ export function LoginPage() {
 
   return (
     <div className="auth-page">
-      <form className="auth-card" onSubmit={handleSubmit}>
+      <form className="auth-card" onSubmit={handleSubmit} noValidate={false}>
         <h1>Log in</h1>
         <ErrorMessage message={error} />
+        {notice ? (
+          <p className="notice-message" role="status">
+            {notice}
+          </p>
+        ) : null}
         <label>
           Email
           <input
@@ -55,11 +79,9 @@ export function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-        {submitting ? (
-          <LoadingState label="Logging in…" />
-        ) : (
-          <button type="submit">Log in</button>
-        )}
+        <button type="submit" disabled={submitting} aria-busy={submitting}>
+          {submitting ? 'Logging in…' : 'Log in'}
+        </button>
         <p>
           No account yet? <Link to="/register">Register</Link>
         </p>
