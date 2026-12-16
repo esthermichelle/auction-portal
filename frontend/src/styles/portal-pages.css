@@ -31,7 +31,7 @@
   background: var(--surface-muted);
 }
 
-.app-header {
+.site-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -42,7 +42,7 @@
   color: #ffffff;
 }
 
-.app-header .portal-brand__title {
+.site-header .portal-brand__title {
   color: #ffffff;
 }
 
