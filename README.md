@@ -1,13 +1,12 @@
 # Egyptian Government Asset Auction Portal
 
-PERN stack: PostgreSQL, Express, React (Vite). Authentication uses opaque
-server-side sessions with HttpOnly cookies and a per-session CSRF token
-(sent as `X-CSRF-Token` on unsafe authenticated requests) — not JWTs.
+PERN stack: PostgreSQL, Express, React (Vite), JWT.
 
 ## Layout
 ```
 backend/
-  migrations/        timestamped node-pg-migrate SQL migrations
+  migrations/        001_init.sql (schema), 002_seed.sql (reference data)
+  scripts/migrate.js applies migrations once each
   src/
     config/ db/ middleware/        shared pieces
     modules/<feature>/             auth users items sessions bids payments settlement
@@ -25,19 +24,17 @@ scripts/             create_issues.sh (GitHub issues, safe to re-run)
 ## Run locally
 ```bash
 createdb auction_portal
-cd backend && cp .env.example .env     # edit DATABASE_URL (PORT=4000 in the example)
+cd backend && cp .env.example .env     # edit DATABASE_URL and JWT_SECRET
 npm install
-npm run migrate:up                     # node-pg-migrate up --envPath .env
-npm run dev                            # http://localhost:4000/health
+npm run migrate                        # 001 + 002
+npm run dev                            # http://localhost:4000/test
 ```
-Frontend: see `frontend/README.md` (`cd frontend && npm install && npm run dev`;
-the Vite dev server proxies `/api` to the backend, configurable via
-`VITE_API_PROXY_TARGET`).
+Frontend: put the Vite app in `frontend/` (`npm create vite@latest frontend -- --template react`).
 
 ## Workflow
 1. Never push to `main`. Branch: `feature/<module>-<short-name>`.
 2. Open a Pull Request; at least one teammate reviews before merge.
-3. Change the schema with timestamped migrations: `npm run migrate:create -- <name>` in `backend/`, then `npm run migrate:up` to apply.
+3. Change the schema by editing `001_init.sql` only until the first release; after that add `003_*.sql` migrations.
 
 ## Seed Initial Users
 After applying the database migrations, configure these variables in `backend/.env`:
