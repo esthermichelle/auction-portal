@@ -192,8 +192,20 @@ function AuditLogDetails({ log, onClose, closeButtonRef }) {
   );
 }
 
+function getListErrorMessage(err) {
+  if (err?.status === 401) {
+    return 'Your session has expired. Please log in again.';
+  }
+  if (err?.status === 403) {
+    return 'You do not have permission to view audit logs.';
+  }
+  return getErrorMessage(err, 'Could not load audit logs.');
+}
+
 export function AuditLogsPage() {
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  // Inputs edit the draft only; requests run against the applied filters.
+  const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [data, setData] = useState([]);
@@ -212,46 +224,56 @@ export function AuditLogsPage() {
   const [selectedLog, setSelectedLog] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const detailRequestRef = useRef(false);
+  // Monotonic request IDs: only the newest request may update state, so a
+  // slow earlier response can never overwrite a newer one.
+  const listRequestIdRef = useRef(0);
+  const detailRequestIdRef = useRef(0);
   const drawerCloseRef = useRef(null);
   const previouslyFocusedRef = useRef(null);
 
   const loadLogs = useCallback(async () => {
+    const requestId = ++listRequestIdRef.current;
+
     // Client-side guard mirroring the backend from<=to rule.
-    if (filters.from && filters.to && Date.parse(filters.from) > Date.parse(filters.to)) {
-      setError('“From” date must be earlier than or equal to the “To” date.');
+    if (
+      appliedFilters.from &&
+      appliedFilters.to &&
+      Date.parse(appliedFilters.from) > Date.parse(appliedFilters.to)
+    ) {
+      setError('From date must be earlier than or equal to To date.');
       setLoading(false);
       return;
     }
+
     setLoading(true);
     setError('');
     try {
-      const result = await fetchAuditLogs({ ...filters, page, limit });
+      const result = await fetchAuditLogs({ ...appliedFilters, page, limit });
+      if (requestId !== listRequestIdRef.current) return;
       setData(result.data);
       setPagination(result.pagination);
     } catch (err) {
-      if (err?.status === 401) {
-        setError('Your session has expired. Please log in again.');
-      } else if (err?.status === 403) {
-        setError('You do not have permission to view audit logs.');
-      } else {
-        setError(getErrorMessage(err, 'Could not load audit logs.'));
-      }
+      if (requestId !== listRequestIdRef.current) return;
+      setError(getListErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (requestId === listRequestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [filters, page, limit]);
+  }, [appliedFilters, page, limit]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (!cancelled) await loadLogs();
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    loadLogs();
   }, [loadLogs, reloadKey]);
+
+  // Invalidate any outstanding requests when unmounting.
+  useEffect(
+    () => () => {
+      listRequestIdRef.current += 1;
+      detailRequestIdRef.current += 1;
+    },
+    [],
+  );
 
   // Focus management for the detail drawer.
   useEffect(() => {
@@ -260,6 +282,15 @@ export function AuditLogsPage() {
     }
   }, [selectedLog, detailLoading, detailError]);
 
+  const closeDetails = useCallback(() => {
+    // Invalidate any pending detail request so it cannot reopen the drawer.
+    detailRequestIdRef.current += 1;
+    setSelectedLog(null);
+    setDetailError('');
+    setDetailLoading(false);
+    previouslyFocusedRef.current?.focus?.();
+  }, []);
+
   useEffect(() => {
     if (!selectedLog && !detailLoading && !detailError) return undefined;
     function onKeyDown(event) {
@@ -267,43 +298,44 @@ export function AuditLogsPage() {
     }
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedLog, detailLoading, detailError]);
+  }, [selectedLog, detailLoading, detailError, closeDetails]);
 
   function updateFilter(name, value) {
-    setFilters((prev) => ({ ...prev, [name]: value }));
+    setDraftFilters((prev) => ({ ...prev, [name]: value }));
+  }
+
+  function applyFilters(event) {
+    event.preventDefault();
+    setAppliedFilters({ ...draftFilters });
     setPage(1);
   }
 
   function resetFilters() {
-    setFilters(EMPTY_FILTERS);
+    setDraftFilters(EMPTY_FILTERS);
+    setAppliedFilters({ ...EMPTY_FILTERS });
     setPage(1);
   }
 
   async function handleInspect(log, event) {
+    const requestId = ++detailRequestIdRef.current;
     previouslyFocusedRef.current =
       event?.currentTarget ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    detailRequestRef.current = true;
     setSelectedLog(null);
     setDetailError('');
     setDetailLoading(true);
     try {
       const auditLog = await fetchAuditLogById(log.logId);
+      if (requestId !== detailRequestIdRef.current) return;
       setSelectedLog(auditLog);
     } catch (err) {
+      if (requestId !== detailRequestIdRef.current) return;
       setDetailError(detailErrorMessage(err));
     } finally {
-      setDetailLoading(false);
-      detailRequestRef.current = false;
+      if (requestId === detailRequestIdRef.current) {
+        setDetailLoading(false);
+      }
     }
-  }
-
-  function closeDetails() {
-    setSelectedLog(null);
-    setDetailError('');
-    setDetailLoading(false);
-    previouslyFocusedRef.current?.focus?.();
   }
 
   const totalPages = pagination.totalPages ?? 0;
@@ -319,19 +351,12 @@ export function AuditLogsPage() {
         filters to narrow the list; results are loaded from the server.
       </p>
 
-      <form
-        className="audit-filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setPage(1);
-          setReloadKey((key) => key + 1);
-        }}
-      >
+      <form className="audit-filters" onSubmit={applyFilters}>
         <label>
           Log type
           <select
             name="logType"
-            value={filters.logType}
+            value={draftFilters.logType}
             onChange={(e) => updateFilter('logType', e.target.value)}
           >
             <option value="">All</option>
@@ -347,7 +372,7 @@ export function AuditLogsPage() {
           Actor type
           <select
             name="actorType"
-            value={filters.actorType}
+            value={draftFilters.actorType}
             onChange={(e) => updateFilter('actorType', e.target.value)}
           >
             <option value="">All</option>
@@ -363,7 +388,7 @@ export function AuditLogsPage() {
           Action type
           <select
             name="actionType"
-            value={filters.actionType}
+            value={draftFilters.actionType}
             onChange={(e) => updateFilter('actionType', e.target.value)}
           >
             <option value="">All</option>
@@ -390,7 +415,7 @@ export function AuditLogsPage() {
             type="text"
             inputMode="numeric"
             name="adminId"
-            value={filters.adminId}
+            value={draftFilters.adminId}
             onChange={(e) => updateFilter('adminId', e.target.value)}
           />
         </label>
@@ -401,7 +426,7 @@ export function AuditLogsPage() {
             type="text"
             inputMode="numeric"
             name="targetUserId"
-            value={filters.targetUserId}
+            value={draftFilters.targetUserId}
             onChange={(e) => updateFilter('targetUserId', e.target.value)}
           />
         </label>
@@ -412,7 +437,7 @@ export function AuditLogsPage() {
             type="text"
             inputMode="numeric"
             name="sessionId"
-            value={filters.sessionId}
+            value={draftFilters.sessionId}
             onChange={(e) => updateFilter('sessionId', e.target.value)}
           />
         </label>
@@ -422,7 +447,7 @@ export function AuditLogsPage() {
           <input
             type="datetime-local"
             name="from"
-            value={filters.from}
+            value={draftFilters.from}
             onChange={(e) => updateFilter('from', e.target.value)}
           />
         </label>
@@ -432,7 +457,7 @@ export function AuditLogsPage() {
           <input
             type="datetime-local"
             name="to"
-            value={filters.to}
+            value={draftFilters.to}
             onChange={(e) => updateFilter('to', e.target.value)}
           />
         </label>
