@@ -17,6 +17,10 @@ import {
 import { BrowseAuctions } from '../components/bidder/BrowseAuctions.jsx';
 import { RegistrationModal } from '../components/bidder/RegistrationModal.jsx';
 import { BidModal } from '../components/bidder/BidModal.jsx';
+import { PayModal } from '../components/bidder/PayModal.jsx';
+import { WinsPaymentsTab } from '../components/bidder/WinsPaymentsTab.jsx';
+import { ReleasePassesTab } from '../components/bidder/ReleasePassesTab.jsx';
+import { DepositsTab } from '../components/bidder/DepositsTab.jsx';
 import { formatMoney } from '../utils/format.js';
 import { EgyptFlagStripe } from '../components/PortalBrand.jsx';
 
@@ -437,209 +441,20 @@ export function BidderDashboardPage() {
         ) : null}
 
         {activeTab === 'wins' ? (
-          <section aria-label="My wins and payments">
-            <h2>My Wins &amp; Payments</h2>
-            {winsError ? (
-              <div className="alert alert--error" role="alert">
-                {winsError}
-              </div>
-            ) : null}
-            {!winsError && wins.length === 0 ? (
-              <div className="empty-card">No wins yet.</div>
-            ) : null}
-            {wins.map((win) => (
-              <article key={win.winId} className="session-card">
-                <header className="session-card__header">
-                  <div>
-                    <h3 className="session-card__title">{win.itemTitle}</h3>
-                    <p className="session-card__sub">{win.sessionTitle}</p>
-                  </div>
-                  <span
-                    className={`badge ${
-                      win.paymentStatus === 'PAID'
-                        ? 'badge--open'
-                        : 'badge--warning'
-                    }`}
-                  >
-                    {win.paymentStatus === 'PAID' ? 'Paid' : 'Awaiting payment'}
-                  </span>
-                </header>
-                <dl className="release-pass__details">
-                  <div>
-                    <dt>Winning bid</dt>
-                    <dd>{formatMoney(win.winningBid)}</dd>
-                  </div>
-                  <div>
-                    <dt>Deposit applied</dt>
-                    <dd>{formatMoney(win.depositApplied)}</dd>
-                  </div>
-                  <div>
-                    <dt>Remaining balance</dt>
-                    <dd>{formatMoney(win.balanceDue)}</dd>
-                  </div>
-                  <div>
-                    <dt>Seller approval</dt>
-                    <dd>{win.sellerApproval}</dd>
-                  </div>
-                  <div>
-                    <dt>Payment deadline</dt>
-                    <dd>{win.paymentDeadline}</dd>
-                  </div>
-                </dl>
-                {win.sellerApproval === 'APPROVED' && win.paymentStatus !== 'PAID' ? (
-                  <button
-                    type="button"
-                    className="btn btn--gold"
-                    onClick={() => setPayRequest({ winId: win.winId })}
-                  >
-                    Pay Now
-                  </button>
-                ) : null}
-              </article>
-            ))}
-          </section>
+          <WinsPaymentsTab
+            wins={wins}
+            loading={false}
+            error={winsError}
+            onPayRequest={(winId) => setPayRequest({ winId })}
+          />
         ) : null}
 
         {activeTab === 'passes' ? (
-          <section aria-label="Release passes">
-            <h2>Release Passes</h2>
-            {passesError ? (
-              <div className="alert alert--error" role="alert">
-                {passesError}
-              </div>
-            ) : null}
-            {!passesError && passes.length === 0 ? (
-              <div className="empty-card">No release passes.</div>
-            ) : null}
-            <div className="passes-grid">
-              {passes.map((pass) => (
-                <article key={pass.verificationCode} className="release-pass">
-                  {isMockMode() ? (
-                    <div className="demo-watermark" aria-hidden="true">
-                      DEMO
-                    </div>
-                  ) : null}
-                  <header className="release-pass__header">
-                    <div className="release-pass__brand">
-                      <h3 className="session-card__title">{pass.itemTitle}</h3>
-                      <span className="release-pass__gov">{pass.issuingAuthority}</span>
-                    </div>
-                    <span
-                      className={`badge ${
-                        pass.status === 'ACTIVE' ? 'badge--open' : 'badge--closed'
-                      }`}
-                    >
-                      {pass.status}
-                    </span>
-                  </header>
-                  <dl className="release-pass__details">
-                    <div>
-                      <dt>Pass number</dt>
-                      <dd>{pass.passNumber}</dd>
-                    </div>
-                    <div>
-                      <dt>Verification code</dt>
-                      <dd>{pass.verificationCode}</dd>
-                    </div>
-                    <div>
-                      <dt>Session</dt>
-                      <dd>{pass.sessionTitle}</dd>
-                    </div>
-                    <div>
-                      <dt>Pickup location</dt>
-                      <dd>{pass.pickupLocation}</dd>
-                    </div>
-                    <div>
-                      <dt>Issue date</dt>
-                      <dd>{pass.issueDate}</dd>
-                    </div>
-                    <div>
-                      <dt>Expiration date</dt>
-                      <dd>{pass.expirationDate}</dd>
-                    </div>
-                  </dl>
-                  <footer className="release-pass__footer">
-                    <span className="table-sub">This is a simulated release pass.</span>
-                    <button
-                      type="button"
-                      className="btn btn--outline btn--sm no-print"
-                      onClick={() => window.print()}
-                    >
-                      Print
-                    </button>
-                  </footer>
-                </article>
-              ))}
-            </div>
-          </section>
+          <ReleasePassesTab passes={passes} loading={false} error={passesError} />
         ) : null}
 
         {activeTab === 'deposits' ? (
-          <section aria-label="Deposits">
-            <h2>Deposits</h2>
-            <div className="deposit-summary-row">
-              <div className="deposit-stat">
-                <span>Held deposits</span>
-                <strong>{deposits.filter((d) => d.status === 'HELD').length}</strong>
-              </div>
-              <div className="deposit-stat">
-                <span>Applied / eligible deposits</span>
-                <strong>
-                  {deposits.filter((d) => d.status === 'ELIGIBLE').length}
-                </strong>
-              </div>
-              <div className="deposit-stat">
-                <span>Refunded deposits</span>
-                <strong>
-                  {deposits.filter((d) => d.status === 'REFUNDED').length}
-                </strong>
-              </div>
-              <div className="deposit-stat">
-                <span>Forfeited deposits</span>
-                <strong>
-                  {deposits.filter((d) => d.status === 'FORFEITED').length}
-                </strong>
-              </div>
-            </div>
-            {depositsError ? (
-              <div className="alert alert--error" role="alert">
-                {depositsError}
-              </div>
-            ) : null}
-            {!depositsError && deposits.length === 0 ? (
-              <div className="empty-card">No deposits.</div>
-            ) : null}
-            {deposits.length > 0 ? (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Deposit ID</th>
-                      <th>Session</th>
-                      <th>Reference</th>
-                      <th>Amount</th>
-                      <th>Status</th>
-                      <th>Last updated</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {deposits.map((deposit) => (
-                      <tr key={deposit.depositId}>
-                        <td>{deposit.depositId}</td>
-                        <td>{deposit.sessionId}</td>
-                        <td>{deposit.reference}</td>
-                        <td className="num">
-                          {formatMoney(deposit.amount)}
-                        </td>
-                        <td>{deposit.status}</td>
-                        <td>{deposit.lastUpdated}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-          </section>
+          <DepositsTab deposits={deposits} loading={false} error={depositsError} />
         ) : null}
       </div>
 
@@ -663,6 +478,17 @@ export function BidderDashboardPage() {
         submitting={bidSubmitting}
         error={bidError}
       />
+
+      {payTarget ? (
+        <PayModal
+          open
+          onClose={() => setPayRequest(null)}
+          win={payTarget}
+          onSubmit={handlePaySubmit}
+          submitting={paySubmitting}
+          error={payError}
+        />
+      ) : null}
     </div>
   );
 }
