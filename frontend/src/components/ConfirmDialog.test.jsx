@@ -48,6 +48,19 @@ function openDialog() {
   ).then(() => openButton);
 }
 
+function mockNativeShowModal() {
+  const showModal = vi.fn();
+  const proto = window.HTMLDialogElement?.prototype;
+  if (proto) {
+    Object.defineProperty(proto, 'showModal', {
+      value: showModal,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return showModal;
+}
+
 describe('ConfirmDialog', () => {
   it('Escape (fallback path) invokes onCancel exactly once and restores focus', async () => {
     const { onCancel, onConfirm } = renderHarness();
@@ -94,6 +107,32 @@ describe('ConfirmDialog', () => {
 
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText('Confirm action?')).toBeNull());
+  });
+
+  it('with native showModal, keydown Escape does not double-cancel; native cancel fires onCancel once', async () => {
+    const showModal = mockNativeShowModal();
+    const { onCancel, onConfirm } = renderHarness();
+    const openButton = screen.getByRole('button', { name: /open dialog/i });
+    openButton.focus();
+    fireEvent.click(openButton);
+
+    // The native modal path was used.
+    await waitFor(() => expect(showModal).toHaveBeenCalled());
+    expect(document.querySelector('dialog.confirm-dialog-element')).toBeTruthy();
+
+    // Keydown Escape must NOT invoke onCancel (native cancel handles it).
+    fireEvent.keyDown(document.querySelector('dialog.confirm-dialog-element'), { key: 'Escape' });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    // The native cancel event fires the cancel path exactly once.
+    fireEvent(
+      document.querySelector('dialog.confirm-dialog-element'),
+      new window.Event('cancel', { bubbles: true, cancelable: true }),
+    );
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText('Confirm action?')).toBeNull());
   });
 });
