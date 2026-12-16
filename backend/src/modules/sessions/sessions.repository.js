@@ -188,33 +188,6 @@ export async function readSessions(
   };
 }
 
-export async function hasInconsistentDeposits(sessionId, client) {
-  const { rows } = await client.query(
-    `SELECT (
-       EXISTS (
-         SELECT 1 FROM payment p
-         WHERE p.session_id = $1 AND p.payment_type = 'DEPOSIT'
-           AND (p.payment_status = 'PENDING' OR (
-             p.payment_status = 'PAID' AND NOT EXISTS (
-               SELECT 1 FROM participates_in pi
-               WHERE pi.session_id = p.session_id AND pi.bidder_id = p.bidder_id
-             )
-           ))
-       ) OR EXISTS (
-         SELECT 1 FROM participates_in pi
-         WHERE pi.session_id = $1 AND pi.refund_status = 'HELD'
-           AND NOT EXISTS (
-             SELECT 1 FROM payment p
-             WHERE p.session_id = pi.session_id AND p.bidder_id = pi.bidder_id
-               AND p.payment_type = 'DEPOSIT' AND p.payment_status = 'PAID'
-           )
-       )
-     ) AS invalid_payment_state`,
-    [sessionId],
-  );
-  return rows[0].invalid_payment_state;
-}
-
 export async function lockSessionListings(sessionId, client) {
   const { rows } = await client.query(
     `SELECT listing_id, lot_id, listing_status

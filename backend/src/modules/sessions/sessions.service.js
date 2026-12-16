@@ -214,13 +214,6 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
         'Session cannot be cancelled in its current state',
       );
     }
-    if (await repository.hasInconsistentDeposits(sessionId, client)) {
-      throw new AppError(
-        409,
-        'Session contains unfinished or inconsistent deposits',
-      );
-    }
-
     // Lock order: AUCTION_SESSION -> AUCTION_LISTING -> LOT -> PARTICIPATES_IN.
     const listings = await repository.lockSessionListings(sessionId, client);
     if (
