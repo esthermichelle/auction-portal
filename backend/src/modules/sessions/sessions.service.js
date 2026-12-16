@@ -14,6 +14,17 @@ import {
 import { insertSessionAuditLog } from '../audit/audit.service.js';
 import * as repository from './sessions.repository.js';
 
+const MONITORABLE_SESSION_STATUSES = [
+  SESSION_STATUSES.SCHEDULED,
+  SESSION_STATUSES.LIVE,
+  SESSION_STATUSES.SUSPENDED,
+];
+
+const LIVE_INCIDENT_SESSION_STATUSES = [
+  SESSION_STATUSES.LIVE,
+  SESSION_STATUSES.SUSPENDED,
+];
+
 async function requireLockedSession(sessionId, client) {
   const session = await repository.lockSession(sessionId, client);
   if (!session) {
@@ -22,10 +33,61 @@ async function requireLockedSession(sessionId, client) {
   return session;
 }
 
+function requireReason(reason, message) {
+  if (typeof reason !== 'string' || !reason.trim()) {
+    throw new AppError(400, message);
+  }
+  return reason.trim();
+}
+
+function normalizeOptionalReason(reason) {
+  if (reason === undefined) {
+    return null;
+  }
+  return requireReason(reason, 'Resume reason cannot be empty');
+}
+
+function formatTimestamp(value) {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function formatEndTimeChangeDescription(oldEndTime, newEndTime, reason) {
+  const change = `End time: ${formatTimestamp(oldEndTime)} -> ${formatTimestamp(newEndTime)}`;
+  return reason ? `${reason} (${change})` : change;
+}
+
+async function ensureValidEndTimeExtension(sessionId, newEndTime, client) {
+  if (!newEndTime) {
+    throw new AppError(400, 'New end time is required');
+  }
+  const { isInFuture, isAfterCurrentEnd } =
+    await repository.getEndTimeExtensionChecks(sessionId, newEndTime, client);
+  if (!isInFuture) {
+    throw new AppError(400, 'New end time must be in the future');
+  }
+  if (!isAfterCurrentEnd) {
+    throw new AppError(400, 'New end time must be after the current end time');
+  }
+}
+
 function ensureOwner(session, sellerId) {
   if (String(session.sellerId) !== String(sellerId)) {
     throw new AppError(403, 'You do not own this auction session');
   }
+}
+
+async function requireOwnedDraftSession(
+  sellerId,
+  sessionId,
+  statusErrorMessage,
+  client,
+) {
+  const session = await requireLockedSession(sessionId, client);
+  ensureOwner(session, sellerId);
+  if (session.sessionStatus !== SESSION_STATUSES.DRAFT) {
+    throw new AppError(409, statusErrorMessage);
+  }
+  return session;
 }
 
 async function ensureReadyForApproval(session, client) {
@@ -104,6 +166,156 @@ export async function addListing(sellerId, sessionId, data) {
   });
 }
 
+export async function updateDraftSession(sellerId, sessionId, patch) {
+  return withTransaction(async (client) => {
+    const session = await requireOwnedDraftSession(
+      sellerId,
+      sessionId,
+      'Only draft sessions can be updated',
+      client,
+    );
+
+    if (patch.startTime !== undefined || patch.endTime !== undefined) {
+      const { validRange, startsInFuture } =
+        await repository.getSessionPatchTimeChecks(sessionId, patch, client);
+      if (!validRange) {
+        throw new AppError(400, 'End time must be after start time');
+      }
+      if (patch.startTime !== undefined && !startsInFuture) {
+        throw new AppError(400, 'Start time must be in the future');
+      }
+    }
+
+    if (
+      patch.sessionType !== undefined &&
+      patch.sessionType !== session.sessionType &&
+      (await repository.hasAnyListing(sessionId, client))
+    ) {
+      throw new AppError(
+        409,
+        'Session type cannot be changed while listings exist',
+      );
+    }
+
+    if (
+      patch.depositAmount !== undefined &&
+      (await repository.hasListingAtOrBelowDeposit(
+        sessionId,
+        patch.depositAmount,
+        client,
+      ))
+    ) {
+      throw new AppError(
+        409,
+        'Deposit amount must be less than every existing listing starting price',
+      );
+    }
+
+    return repository.updateDraftSession(sessionId, patch, client);
+  });
+}
+
+export async function deleteDraftSession(sellerId, sessionId) {
+  await withTransaction(async (client) => {
+    await requireOwnedDraftSession(
+      sellerId,
+      sessionId,
+      'Only draft sessions can be deleted',
+      client,
+    );
+
+    if (await repository.hasSessionLogHistory(sessionId, client)) {
+      throw new AppError(
+        409,
+        'Draft sessions with audit history cannot be deleted',
+      );
+    }
+
+    // Lock order: AUCTION_SESSION -> AUCTION_LISTING -> LOT.
+    const listings = await repository.lockSessionListings(sessionId, client);
+    if (listings.length > 0) {
+      const lotIds = listings.map(({ lotId }) => lotId);
+      await repository.lockLots(lotIds, client);
+      await repository.deleteSessionListings(sessionId, client);
+      await repository.releaseLots(lotIds, client);
+    }
+
+    await repository.deleteSession(sessionId, client);
+  });
+}
+
+export async function updateDraftListing(
+  sellerId,
+  sessionId,
+  listingId,
+  patch,
+) {
+  return withTransaction(async (client) => {
+    const session = await requireOwnedDraftSession(
+      sellerId,
+      sessionId,
+      'Listings can only be updated while the session is in draft',
+      client,
+    );
+
+    const listing = await repository.lockSessionListing(
+      sessionId,
+      listingId,
+      client,
+    );
+    if (!listing) {
+      throw new AppError(404, 'Listing not found in this session');
+    }
+    if (listing.listingStatus !== 'SCHEDULED') {
+      throw new AppError(409, 'Only scheduled draft listings can be updated');
+    }
+
+    if (
+      patch.startingPrice !== undefined &&
+      !(await repository.isPriceGreaterThanDeposit(
+        patch.startingPrice,
+        session.depositAmount,
+        client,
+      ))
+    ) {
+      throw new AppError(
+        400,
+        'Starting price must be greater than the deposit amount',
+      );
+    }
+
+    return repository.updateDraftListing(sessionId, listingId, patch, client);
+  });
+}
+
+export async function deleteDraftListing(sellerId, sessionId, listingId) {
+  await withTransaction(async (client) => {
+    await requireOwnedDraftSession(
+      sellerId,
+      sessionId,
+      'Listings can only be removed while the session is in draft',
+      client,
+    );
+
+    // Lock order: AUCTION_SESSION -> AUCTION_LISTING -> LOT.
+    const listing = await repository.lockSessionListing(
+      sessionId,
+      listingId,
+      client,
+    );
+    if (!listing) {
+      throw new AppError(404, 'Listing not found in this session');
+    }
+    if (listing.listingStatus !== 'SCHEDULED') {
+      throw new AppError(409, 'Only scheduled draft listings can be removed');
+    }
+
+    await repository.lockLot(listing.lotId, client);
+    await repository.deleteListing(sessionId, listingId, client);
+    await repository.releaseLots([listing.lotId], client);
+  });
+}
+
 async function listSessions(
   role,
   userId,
@@ -150,7 +362,14 @@ export async function listManagedSessions(user, pagination) {
 }
 
 export async function getManagedSession(user, sessionId) {
-  return getSession(user.userRole, user.userId, sessionId);
+  const session = await getSession(user.userRole, user.userId, sessionId);
+  if (session.sessionStatus === SESSION_STATUSES.DRAFT) {
+    session.returnReason = await repository.findLatestSessionAuditDescription(
+      session.sessionId,
+      SESSION_AUDIT_ACTIONS.RETURN_SESSION_TO_DRAFT,
+    );
+  }
+  return session;
 }
 
 export async function submitAuctionSession(sellerId, sessionId) {
@@ -196,19 +415,203 @@ export async function approveAuctionSession(adminId, sessionId) {
   });
 }
 
-export async function cancelAuctionSession(adminId, sessionId, reason) {
-  if (typeof reason !== 'string' || !reason.trim()) {
-    throw new AppError(400, 'Cancellation reason is required');
-  }
+export async function returnAuctionSession(adminId, sessionId, reason) {
+  const trimmedReason = requireReason(reason, 'Return reason is required');
   return withTransaction(async (client) => {
     const session = await requireLockedSession(sessionId, client);
+    if (session.sessionStatus !== SESSION_STATUSES.PENDING_APPROVAL) {
+      throw new AppError(
+        409,
+        'Only sessions pending approval can be returned to draft',
+      );
+    }
+    const updated = await repository.updateSessionStatus(
+      sessionId,
+      SESSION_STATUSES.DRAFT,
+      client,
+    );
+    await insertSessionAuditLog(
+      {
+        actorType: AUDIT_ACTOR_TYPES.ADMIN,
+        actionType: SESSION_AUDIT_ACTIONS.RETURN_SESSION_TO_DRAFT,
+        actionDescription: trimmedReason,
+        adminId,
+        sessionId,
+        previousSessionStatus: session.sessionStatus,
+        newSessionStatus: SESSION_STATUSES.DRAFT,
+      },
+      client,
+    );
+    return updated;
+  });
+}
+
+export async function joinSessionMonitoring(adminId, sessionId) {
+  return withTransaction(async (client) => {
+    const session = await requireLockedSession(sessionId, client);
+    if (!MONITORABLE_SESSION_STATUSES.includes(session.sessionStatus)) {
+      throw new AppError(
+        409,
+        'Only scheduled, live, or suspended sessions can be monitored',
+      );
+    }
+    await repository.upsertMonitor(adminId, sessionId, client);
+    return { adminId: String(adminId), sessionId: session.sessionId };
+  });
+}
+
+export async function leaveSessionMonitoring(adminId, sessionId) {
+  if (!(await repository.sessionExists(sessionId))) {
+    throw new AppError(404, 'Auction session not found');
+  }
+  await repository.deleteMonitor(adminId, sessionId);
+}
+
+export async function suspendAuctionSession(adminId, sessionId, reason) {
+  const trimmedReason = requireReason(reason, 'Suspension reason is required');
+  return withTransaction(async (client) => {
+    const session = await requireLockedSession(sessionId, client);
+    if (session.sessionStatus !== SESSION_STATUSES.LIVE) {
+      throw new AppError(409, 'Only live sessions can be suspended');
+    }
+    if (!session.endsInFuture) {
+      throw new AppError(409, 'Session has already passed its end time');
+    }
+    // Listings remain LIVE; bidding checks session_status = 'LIVE' directly.
+    const updated = await repository.updateSessionStatus(
+      sessionId,
+      SESSION_STATUSES.SUSPENDED,
+      client,
+    );
+    await repository.upsertMonitor(adminId, sessionId, client);
+    await insertSessionAuditLog(
+      {
+        actorType: AUDIT_ACTOR_TYPES.ADMIN,
+        actionType: SESSION_AUDIT_ACTIONS.SUSPEND_SESSION,
+        actionDescription: trimmedReason,
+        adminId,
+        sessionId,
+        previousSessionStatus: session.sessionStatus,
+        newSessionStatus: SESSION_STATUSES.SUSPENDED,
+      },
+      client,
+    );
+    return updated;
+  });
+}
+
+export async function resumeAuctionSession(
+  adminId,
+  sessionId,
+  { newEndTime, reason } = {},
+) {
+  const trimmedReason = normalizeOptionalReason(reason);
+  return withTransaction(async (client) => {
+    const session = await requireLockedSession(sessionId, client);
+    if (session.sessionStatus !== SESSION_STATUSES.SUSPENDED) {
+      throw new AppError(409, 'Only suspended sessions can be resumed');
+    }
+    if (newEndTime === undefined) {
+      if (!session.endsInFuture) {
+        throw new AppError(
+          409,
+          'Session end time has already passed; provide a new end time to resume',
+        );
+      }
+    } else {
+      await ensureValidEndTimeExtension(sessionId, newEndTime, client);
+    }
+
+    const updated = await repository.updateSessionStatusAndEndTime(
+      sessionId,
+      SESSION_STATUSES.LIVE,
+      newEndTime ?? null,
+      client,
+    );
+    await repository.upsertMonitor(adminId, sessionId, client);
+
+    const actionDescription =
+      newEndTime !== undefined
+        ? formatEndTimeChangeDescription(
+            session.endTime,
+            updated.endTime,
+            trimmedReason,
+          )
+        : trimmedReason;
+
+    await insertSessionAuditLog(
+      {
+        actorType: AUDIT_ACTOR_TYPES.ADMIN,
+        actionType: SESSION_AUDIT_ACTIONS.RESUME_SESSION,
+        actionDescription,
+        adminId,
+        sessionId,
+        previousSessionStatus: session.sessionStatus,
+        newSessionStatus: SESSION_STATUSES.LIVE,
+      },
+      client,
+    );
+    return updated;
+  });
+}
+
+export async function extendAuctionSession(
+  adminId,
+  sessionId,
+  { newEndTime, reason } = {},
+) {
+  const trimmedReason = requireReason(reason, 'Extension reason is required');
+  return withTransaction(async (client) => {
+    const session = await requireLockedSession(sessionId, client);
+    if (!LIVE_INCIDENT_SESSION_STATUSES.includes(session.sessionStatus)) {
+      throw new AppError(
+        409,
+        'Only live or suspended sessions can be extended',
+      );
+    }
     if (
-      ![
-        SESSION_STATUSES.SCHEDULED,
-        SESSION_STATUSES.LIVE,
-        SESSION_STATUSES.SUSPENDED,
-      ].includes(session.sessionStatus)
+      session.sessionStatus === SESSION_STATUSES.LIVE &&
+      !session.endsInFuture
     ) {
+      throw new AppError(409, 'Session has already passed its end time');
+    }
+
+    await ensureValidEndTimeExtension(sessionId, newEndTime, client);
+
+    const updated = await repository.updateSessionEndTime(
+      sessionId,
+      newEndTime,
+      client,
+    );
+    await repository.upsertMonitor(adminId, sessionId, client);
+    await insertSessionAuditLog(
+      {
+        actorType: AUDIT_ACTOR_TYPES.ADMIN,
+        actionType: SESSION_AUDIT_ACTIONS.EXTEND_SESSION,
+        actionDescription: formatEndTimeChangeDescription(
+          session.endTime,
+          updated.endTime,
+          trimmedReason,
+        ),
+        adminId,
+        sessionId,
+        previousSessionStatus: session.sessionStatus,
+        newSessionStatus: session.sessionStatus,
+      },
+      client,
+    );
+    return updated;
+  });
+}
+
+export async function cancelAuctionSession(adminId, sessionId, reason) {
+  const trimmedReason = requireReason(
+    reason,
+    'Cancellation reason is required',
+  );
+  return withTransaction(async (client) => {
+    const session = await requireLockedSession(sessionId, client);
+    if (!MONITORABLE_SESSION_STATUSES.includes(session.sessionStatus)) {
       throw new AppError(
         409,
         'Session cannot be cancelled in its current state',
@@ -216,17 +619,6 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
     }
     // Lock order: AUCTION_SESSION -> AUCTION_LISTING -> LOT -> PARTICIPATES_IN.
     const listings = await repository.lockSessionListings(sessionId, client);
-    if (
-      listings.some(
-        ({ listingStatus }) =>
-          !['SCHEDULED', 'LIVE', 'CANCELLED'].includes(listingStatus),
-      )
-    ) {
-      throw new AppError(
-        409,
-        'Session contains listings that cannot be cancelled',
-      );
-    }
     const activeListings = listings.filter(({ listingStatus }) =>
       ['SCHEDULED', 'LIVE'].includes(listingStatus),
     );
@@ -245,11 +637,14 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
       SESSION_STATUSES.CANCELLED,
       client,
     );
+    if (LIVE_INCIDENT_SESSION_STATUSES.includes(session.sessionStatus)) {
+      await repository.upsertMonitor(adminId, sessionId, client);
+    }
     await insertSessionAuditLog(
       {
         actorType: AUDIT_ACTOR_TYPES.ADMIN,
         actionType: SESSION_AUDIT_ACTIONS.CANCEL_SESSION,
-        actionDescription: reason.trim(),
+        actionDescription: trimmedReason,
         adminId,
         sessionId,
         previousSessionStatus: session.sessionStatus,

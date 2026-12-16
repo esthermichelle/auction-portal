@@ -525,8 +525,8 @@ describe('Bidding HTTP API', () => {
     expect(response.body).toMatchObject({
       listingId: auction.listingId,
       startingPrice: '10000.00',
-      currentBidId: null,
-      currentBidAmount: null,
+      highestBidId: null,
+      highestBidAmount: null,
       minimumNextBid: '10000.00',
     });
   });
@@ -551,7 +551,7 @@ describe('Bidding HTTP API', () => {
     expect(response.status).toBe(200);
 
     expect(response.body).toMatchObject({
-      currentBidAmount: '11000.00',
+      highestBidAmount: '11000.00',
       minimumNextBid: '11500.00',
     });
 
@@ -805,7 +805,7 @@ describe('Bidding HTTP API', () => {
 
     expect(current.status).toBe(200);
 
-    expect(current.body.currentBidAmount).toBe(
+    expect(current.body.highestBidAmount).toBe(
       '10000.00',
     );
   }, 20000);
@@ -815,7 +815,7 @@ describe('Bidding HTTP API', () => {
     await pool.query("UPDATE auction_listing SET listing_status = 'CANCELLED' WHERE listing_id = $1", [auction.listingId]);
     const response = await request(app).get(historyUrl());
     expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({ sessionStatus: 'CANCELLED', listingStatus: 'CANCELLED', currentBidAmount: '10000.00' });
+    expect(response.body).toMatchObject({ sessionStatus: 'CANCELLED', listingStatus: 'CANCELLED', highestBidAmount: '10000.00' });
     expect(response.body.bids).toHaveLength(1);
   });
 
@@ -823,14 +823,18 @@ describe('Bidding HTTP API', () => {
     await insertBid(bidder.userId, auction.listingId, '10000.00');
     const response = await request(app).get(`${historyUrl()}?page=99&limit=1`);
     expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({ bids: [], currentBidAmount: '10000.00', pagination: { totalItems: 1, totalPages: 1 } });
+    expect(response.body).toMatchObject({ bids: [], highestBidAmount: '10000.00', pagination: { totalItems: 1, totalPages: 1 } });
   });
 
   it('requires an explicit boolean confirmation for self-outbidding', async () => {
     expect((await postBid(auth, validBody())).status).toBe(201);
     const rejected = await postBid(auth, validBody('10500.00'));
     expect(rejected.status).toBe(409);
-    expect(rejected.body.details.code).toBe('SELF_OUTBID_CONFIRMATION_REQUIRED');
+    expect(rejected.body.details).toMatchObject({
+      code: 'SELF_OUTBID_CONFIRMATION_REQUIRED',
+      highestBidAmount: '10000.00',
+      minimumNextBid: '10500.00',
+    });
     expect((await postBid(auth, { ...validBody('10500.00'), confirmSelfOutbid: 'true' })).status).toBe(400);
     expect((await postBid(auth, { ...validBody('10500.00'), confirmSelfOutbid: true })).status).toBe(201);
     expect(await countBids(auction.listingId)).toBe(2);

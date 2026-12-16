@@ -372,8 +372,8 @@ describe('Bidding service and database integration', () => {
       auction.listingId,
     );
 
-    expect(current.currentBidId).toBeNull();
-    expect(current.currentBidAmount).toBeNull();
+    expect(current.highestBidId).toBeNull();
+    expect(current.highestBidAmount).toBeNull();
     expect(current.minimumNextBid).toBe('10000.00');
   });
 
@@ -387,8 +387,8 @@ describe('Bidding service and database integration', () => {
       auction.listingId,
     );
 
-    expect(current.currentBidId).toBe(highest.bidId);
-    expect(current.currentBidAmount).toBe('12000.00');
+    expect(current.highestBidId).toBe(highest.bidId);
+    expect(current.highestBidAmount).toBe('12000.00');
     expect(current.minimumNextBid).toBe('12500.00');
   });
 
@@ -452,7 +452,7 @@ describe('Bidding service and database integration', () => {
     await cancelAuctionSession(admin.userId, auction.sessionId, 'Integration test cancellation');
     await expect(bid('10500.00')).rejects.toMatchObject({ statusCode: 409 });
     expect(await countBids(auction.listingId)).toBe(1);
-    expect(await getCurrentBid(auction.listingId)).toMatchObject({ sessionStatus: 'CANCELLED', listingStatus: 'CANCELLED', currentBidAmount: '10000.00' });
+    expect(await getCurrentBid(auction.listingId)).toMatchObject({ sessionStatus: 'CANCELLED', listingStatus: 'CANCELLED', highestBidAmount: '10000.00' });
   });
 
 });

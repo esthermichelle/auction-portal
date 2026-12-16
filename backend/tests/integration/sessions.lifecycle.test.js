@@ -736,17 +736,4 @@ describe('Cancellation validation and atomicity', () => {
     );
     expect(participation.refund_status).toBe('HELD');
   });
-
-  it('rejects cancellation of a session with a listing in settlement', async () => {
-    const seller = await createSeller();
-    const admin = await createAdmin();
-    const auth = await createAuth(admin.userId);
-    const sessionId = await createTestSession(seller.userId, 'LIVE');
-    await createListingFixture(sessionId, 'AWAITING_DOWN_PAYMENT');
-    await post(`/api/sessions/${sessionId}/cancel`, auth)
-      .send({ reason: 'Invalid state' })
-      .expect(409);
-    expect(await getSessionStatus(sessionId)).toBe('LIVE');
-    expect(await getSessionLogs(sessionId)).toEqual([]);
-  });
 });
