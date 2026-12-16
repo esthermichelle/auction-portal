@@ -33,7 +33,7 @@ afterAll(async () => {
 // Helper functions
 // ==========================================
 
-async function createAuthCookie(userId) {
+async function createAuthCredentials(userId) {
   const tokens = generateSessionTokens();
 
   await createAuthSession({
@@ -44,7 +44,15 @@ async function createAuthCookie(userId) {
     absoluteTimeoutHours: 8,
   });
 
-  return `${getSessionCookieName('test')}=${tokens.cookieValue}`;
+  return {
+    cookie: `${getSessionCookieName('test')}=${tokens.cookieValue}`,
+    csrfToken: tokens.csrfToken,
+  };
+}
+
+async function createAuthCookie(userId) {
+  const { cookie } = await createAuthCredentials(userId);
+  return cookie;
 }
 
 async function createTestSession(sellerId, status = 'DRAFT') {
@@ -355,4 +363,158 @@ describe('Session pagination and visibility', () => {
     const id = await createTestSession(seller.userId, 'PENDING_APPROVAL');
     await request(app).get(`/api/sessions/${id}`).expect(404);
   });
+});
+
+describe('Managed session returnReason', () => {
+  it('returns null returnReason on a never-returned DRAFT session', async () => {
+    const seller = await createSeller();
+    const admin = await createAdmin();
+    const sessionId = await createTestSession(seller.userId, 'DRAFT');
+
+    const sellerCookie = await createAuthCookie(seller.userId);
+    const adminCookie = await createAuthCookie(admin.userId);
+
+    const sellerRes = await managementRequest(
+      sellerCookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(sellerRes.body.returnReason).toBeNull();
+
+    const adminRes = await managementRequest(
+      adminCookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(adminRes.body.returnReason).toBeNull();
+  });
+
+  it('returns the latest Admin return reason across multiple return cycles', async () => {
+    const seller = await createSeller();
+    const admin = await createAdmin();
+    const sessionId = await createTestSession(seller.userId, 'DRAFT');
+    await createTestListing(sessionId, 'SCHEDULED');
+
+    const sellerAuth = await createAuthCredentials(seller.userId);
+    const adminAuth = await createAuthCredentials(admin.userId);
+
+    // First submit -> return cycle
+    await request(app)
+      .post(`/api/sessions/${sessionId}/submit`)
+      .set('Cookie', sellerAuth.cookie)
+      .set('X-CSRF-Token', sellerAuth.csrfToken)
+      .expect(200);
+
+    await request(app)
+      .post(`/api/sessions/${sessionId}/return`)
+      .set('Cookie', adminAuth.cookie)
+      .set('X-CSRF-Token', adminAuth.csrfToken)
+      .send({ reason: 'Missing inspection photos' })
+      .expect(200);
+
+    const firstDraftRes = await managementRequest(
+      sellerAuth.cookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(firstDraftRes.body.returnReason).toBe('Missing inspection photos');
+
+    // Second submit -> return cycle
+    await request(app)
+      .post(`/api/sessions/${sessionId}/submit`)
+      .set('Cookie', sellerAuth.cookie)
+      .set('X-CSRF-Token', sellerAuth.csrfToken)
+      .expect(200);
+
+    await request(app)
+      .post(`/api/sessions/${sessionId}/return`)
+      .set('Cookie', adminAuth.cookie)
+      .set('X-CSRF-Token', adminAuth.csrfToken)
+      .send({ reason: 'Revise starting prices before publication' })
+      .expect(200);
+
+    const secondSellerRes = await managementRequest(
+      sellerAuth.cookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(secondSellerRes.body.returnReason).toBe(
+      'Revise starting prices before publication',
+    );
+
+    const secondAdminRes = await managementRequest(
+      adminAuth.cookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(secondAdminRes.body.returnReason).toBe(
+      'Revise starting prices before publication',
+    );
+  });
+
+  it('omits returnReason on non-DRAFT managed sessions and never exposes it publicly', async () => {
+    const seller = await createSeller();
+    const admin = await createAdmin();
+    const sessionId = await createTestSession(seller.userId, 'DRAFT');
+    await createTestListing(sessionId, 'SCHEDULED');
+
+    const sellerAuth = await createAuthCredentials(seller.userId);
+    const adminAuth = await createAuthCredentials(admin.userId);
+
+    // Return once so an audit row exists, then resubmit and approve.
+    await request(app)
+      .post(`/api/sessions/${sessionId}/submit`)
+      .set('Cookie', sellerAuth.cookie)
+      .set('X-CSRF-Token', sellerAuth.csrfToken)
+      .expect(200);
+
+    await request(app)
+      .post(`/api/sessions/${sessionId}/return`)
+      .set('Cookie', adminAuth.cookie)
+      .set('X-CSRF-Token', adminAuth.csrfToken)
+      .send({ reason: 'Internal review note' })
+      .expect(200);
+
+    await request(app)
+      .post(`/api/sessions/${sessionId}/submit`)
+      .set('Cookie', sellerAuth.cookie)
+      .set('X-CSRF-Token', sellerAuth.csrfToken)
+      .expect(200);
+
+    const pendingRes = await managementRequest(
+      sellerAuth.cookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(pendingRes.body.sessionStatus).toBe('PENDING_APPROVAL');
+    expect(pendingRes.body).not.toHaveProperty('returnReason');
+
+    await request(app)
+      .post(`/api/sessions/${sessionId}/approve`)
+      .set('Cookie', adminAuth.cookie)
+      .set('X-CSRF-Token', adminAuth.csrfToken)
+      .expect(200);
+
+    const scheduledManagedRes = await managementRequest(
+      adminAuth.cookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(scheduledManagedRes.body.sessionStatus).toBe('SCHEDULED');
+    expect(scheduledManagedRes.body).not.toHaveProperty('returnReason');
+
+    const publicRes = await request(app)
+      .get(`/api/sessions/${sessionId}`)
+      .expect(200);
+    expect(publicRes.body).not.toHaveProperty('returnReason');
+  });
+
+  it.each(['LIVE', 'SUSPENDED', 'CLOSED', 'CANCELLED'])(
+    'omits returnReason on managed %s sessions',
+    async (status) => {
+      const seller = await createSeller();
+      const sessionId = await createTestSession(seller.userId, status);
+      const sellerCookie = await createAuthCookie(seller.userId);
+
+      const res = await managementRequest(
+        sellerCookie,
+        `/api/sessions/manage/${sessionId}`,
+      ).expect(200);
+      expect(res.body.sessionStatus).toBe(status);
+      expect(res.body).not.toHaveProperty('returnReason');
+    },
+  );
 });

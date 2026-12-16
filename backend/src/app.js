@@ -11,6 +11,7 @@ import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { bidsRouter } from './modules/bids/bids.routes.js';
 import { governmentBodiesRouter } from './modules/government-bodies/government-bodies.routes.js';
+import { listingsRouter } from './modules/listings/listings.routes.js';
 import { itemsRouter } from './modules/lots/items.routes.js';
 import { lotsRouter } from './modules/lots/lots.routes.js';
 import { participationsRouter } from './modules/participations/participations.routes.js';
@@ -76,6 +77,7 @@ export function createApp({
   app.use('/api', participationsRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/sessions', sessionsRouter);
+  app.use('/api/listings', listingsRouter);
   app.use('/api/listings', bidsRouter);
 
   if (typeof registerRoutes === 'function') {

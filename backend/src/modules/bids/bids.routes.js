@@ -7,7 +7,11 @@ import { requireVerifiedBidder } from '../../middlewares/requireVerifiedBidder.j
 import { verifyCsrf } from '../../middlewares/verifyCsrf.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
 import * as controller from './bids.controller.js';
-import { placeBidSchema, listingParamsSchema, bidHistoryQuerySchema } from './bids.schema.js';
+import {
+  placeBidSchema,
+  listingParamsSchema,
+  bidHistoryQuerySchema,
+} from './bids.schema.js';
 
 export const bidsRouter = Router();
 
@@ -29,9 +33,13 @@ bidsRouter.post(
   controller.placeBid,
 );
 
+//Returns anonymized bid history
 bidsRouter.get(
   '/:listingId/bids',
   noStore,
-  validateRequest({ params: listingParamsSchema, query: bidHistoryQuerySchema }),
+  validateRequest({
+    params: listingParamsSchema,
+    query: bidHistoryQuerySchema,
+  }),
   controller.getBidHistory,
 );

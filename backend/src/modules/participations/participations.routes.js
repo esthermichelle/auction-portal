@@ -24,6 +24,7 @@ participationsRouter.post(
   controller.register,
 );
 
+//Lets the signed-in Bidder check their own registration, and the main session details
 participationsRouter.get(
   '/sessions/:sessionId/participation',
   authenticate,
@@ -32,6 +33,7 @@ participationsRouter.get(
   controller.getMyParticipation,
 );
 
+//Lists all sessions the signed-in Bidder has registered
 participationsRouter.get(
   '/users/me/participations',
   authenticate,

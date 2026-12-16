@@ -109,7 +109,7 @@ describe('Bidding concurrency and race conditions', () => {
       auction.listingId,
     );
 
-    expect(current.currentBidAmount).toBe('10000.00');
+    expect(current.highestBidAmount).toBe('10000.00');
     expect(current.minimumNextBid).toBe('10500.00');
   }, 20000);
 
