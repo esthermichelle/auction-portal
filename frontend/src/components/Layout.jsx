@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { homePathForRole, useAuth } from '../context/AuthContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { StatusBanners } from './StatusBanners.jsx';
 
@@ -9,7 +9,7 @@ function navLinksForRole(role) {
     case 'ADMIN':
       return [
         { to: '/admin', label: 'Dashboard', end: true },
-        { to: '/admin/audit-logs', label: 'Audit Logs' },
+        { to: '/admin/audit-logs', label: 'Audit Logs', end: true },
       ];
     case 'SELLER':
       return [{ to: '/seller', label: 'Dashboard', end: true }];
@@ -64,9 +64,6 @@ export function Layout({ children }) {
               {link.label}
             </NavLink>
           ))}
-          <NavLink to={homePathForRole(user?.userRole)} className="app-nav-home">
-            Home
-          </NavLink>
         </nav>
       ) : null}
       <main className="app-main">

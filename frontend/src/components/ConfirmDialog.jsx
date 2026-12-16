@@ -19,6 +19,10 @@ export function ConfirmDialog({
   const cancelRef = useRef(null);
   const previouslyFocusedRef = useRef(null);
   const wasOpenRef = useRef(false);
+  // True only when the dialog was opened via native showModal(); the
+  // manual Escape fallback below must stay silent in that case because
+  // the browser already fires the native `cancel` event for Escape.
+  const nativeModalRef = useRef(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -31,9 +35,11 @@ export function ConfirmDialog({
       }
       wasOpenRef.current = true;
       if (!dialog.open) {
+        nativeModalRef.current = false;
         if (typeof dialog.showModal === 'function') {
           try {
             dialog.showModal();
+            nativeModalRef.current = true;
           } catch {
             dialog.setAttribute('open', '');
           }
@@ -43,6 +49,7 @@ export function ConfirmDialog({
       }
       cancelRef.current?.focus();
     } else if (dialog.open) {
+      nativeModalRef.current = false;
       if (typeof dialog.close === 'function') {
         try {
           dialog.close();
@@ -81,7 +88,9 @@ export function ConfirmDialog({
   }
 
   function handleKeyDown(event) {
-    if (event.key === 'Escape') {
+    // Fallback only: with a native modal the browser fires `cancel` for
+    // Escape, and handling it here too would invoke onCancel twice.
+    if (event.key === 'Escape' && !nativeModalRef.current) {
       event.preventDefault();
       onCancel?.();
     }
