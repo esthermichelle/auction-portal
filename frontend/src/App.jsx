@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { Layout } from './components/Layout.jsx';
 import { LoadingState } from './components/LoadingState.jsx';
@@ -70,15 +70,15 @@ function HomeRedirect() {
 export function App() {
   return (
     <Routes>
-      <Route path='/login' element={<LoginPage />} />
-      <Route path='/register' element={<RegisterPage />} />
-      <Route path='/unauthorized' element={<UnauthorizedPage />} />
-      <Route path='/' element={<HomeRedirect />} />
-      <Route path='/bidder' element={<BidderDashboard />} />
-      <Route path='/seller' element={<SellerDashboard />} />
-      <Route path='/admin/audit-logs' element={<AdminAuditLogs />} />
-      <Route path='/admin' element={<AdminDashboard />} />
-      <Route path='*' element={<Navigate to='/' replace />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/unauthorized" element={<UnauthorizedPage />} />
+      <Route path="/" element={<HomeRedirect />} />
+      <Route path="/bidder" element={<BidderDashboard />} />
+      <Route path="/seller" element={<SellerDashboard />} />
+      <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />
+      <Route path="/admin" element={<AdminDashboard />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

@@ -20,11 +20,24 @@ const INITIAL_FILTERS = {
 };
 
 const TABLE_HEADERS = [
-  'Log ID', 'Type', 'Actor', 'Action', 'Target', 'Transition', 'Reason', 'Timestamp', '',
+  'Log ID',
+  'Type',
+  'Actor',
+  'Action',
+  'Target',
+  'Transition',
+  'Reason',
+  'Timestamp',
+  '',
 ];
 
 export function AuditLogsTab({
-  logs = [], pagination, loading, error, onApplyFilters, onPageChange,
+  logs = [],
+  pagination,
+  loading,
+  error,
+  onApplyFilters,
+  onPageChange,
 }) {
   const [draftFilters, setDraftFilters] = useState(INITIAL_FILTERS);
   const [selectedLog, setSelectedLog] = useState(null);
@@ -45,19 +58,28 @@ export function AuditLogsTab({
     event.preventDefault();
     const nextFilters = Object.fromEntries(
       Object.entries(draftFilters)
-        .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])
+        .map(([key, value]) => [
+          key,
+          typeof value === 'string' ? value.trim() : value,
+        ])
         .filter(([, value]) => Boolean(value)),
     );
     for (const fieldName of ['from', 'to']) {
       if (!nextFilters[fieldName]) continue;
       const parsedDate = new Date(nextFilters[fieldName]);
       if (Number.isNaN(parsedDate.getTime())) {
-        setFilterError(`Enter a valid "${fieldName === 'from' ? 'From' : 'To'}" timestamp.`);
+        setFilterError(
+          `Enter a valid "${fieldName === 'from' ? 'From' : 'To'}" timestamp.`,
+        );
         return;
       }
       nextFilters[fieldName] = parsedDate.toISOString();
     }
-    if (nextFilters.from && nextFilters.to && Date.parse(nextFilters.from) > Date.parse(nextFilters.to)) {
+    if (
+      nextFilters.from &&
+      nextFilters.to &&
+      Date.parse(nextFilters.from) > Date.parse(nextFilters.to)
+    ) {
       setFilterError('"From" timestamp must be earlier than or equal to "To".');
       return;
     }
@@ -77,24 +99,48 @@ export function AuditLogsTab({
     try {
       setSelectedLog(await fetchAuditLogById(logId));
     } catch (caughtError) {
-      setInspectError(getErrorMessage(caughtError, `Could not load audit log #${logId}.`));
+      setInspectError(
+        getErrorMessage(caughtError, `Could not load audit log #${logId}.`),
+      );
     } finally {
       setInspectingId(null);
     }
   }
 
   function renderFilterField(name, label, options) {
-    const inputType = name === 'from' || name === 'to' ? 'datetime-local' : 'text';
+    const inputType =
+      name === 'from' || name === 'to' ? 'datetime-local' : 'text';
     return (
       <label key={name}>
         {label}
         {options ? (
-          <select value={draftFilters[name]} onChange={(event) => setDraftFilters((previous) => ({ ...previous, [name]: event.target.value }))}>
+          <select
+            value={draftFilters[name]}
+            onChange={(event) =>
+              setDraftFilters((previous) => ({
+                ...previous,
+                [name]: event.target.value,
+              }))
+            }
+          >
             <option value="">All</option>
-            {options.map((optionValue) => <option key={optionValue} value={optionValue}>{optionValue}</option>)}
+            {options.map((optionValue) => (
+              <option key={optionValue} value={optionValue}>
+                {optionValue}
+              </option>
+            ))}
           </select>
         ) : (
-          <input type={inputType} value={draftFilters[name]} onChange={(event) => setDraftFilters((previous) => ({ ...previous, [name]: event.target.value }))} />
+          <input
+            type={inputType}
+            value={draftFilters[name]}
+            onChange={(event) =>
+              setDraftFilters((previous) => ({
+                ...previous,
+                [name]: event.target.value,
+              }))
+            }
+          />
         )}
       </label>
     );
@@ -102,7 +148,10 @@ export function AuditLogsTab({
 
   const totalPages = pagination?.totalPages ?? 1;
   const isFirstPage = !pagination || pagination.page <= 1;
-  const isLastPage = !pagination || pagination.hasNextPage === false || pagination.page >= totalPages;
+  const isLastPage =
+    !pagination ||
+    pagination.hasNextPage === false ||
+    pagination.page >= totalPages;
 
   return (
     <section aria-label="Audit logs">
@@ -116,30 +165,85 @@ export function AuditLogsTab({
         {renderFilterField('from', 'From')}
         {renderFilterField('to', 'To')}
         <div className="admin-actions-cell">
-          <button type="submit" className="btn btn--primary btn--sm">Apply filters</button>
-          <button type="button" className="btn btn--outline btn--sm" onClick={handleResetFilters}>Reset</button>
+          <button type="submit" className="btn btn--primary btn--sm">
+            Apply filters
+          </button>
+          <button
+            type="button"
+            className="btn btn--outline btn--sm"
+            onClick={handleResetFilters}
+          >
+            Reset
+          </button>
         </div>
       </form>
-      {filterError && <p className="alert alert--error" role="alert">{filterError}</p>}
-      {inspectError && <p className="alert alert--error" role="alert">{inspectError}</p>}
-      {loading ? <div className="empty-card">Loading audit logs…</div> : error ? (
-        <div className="alert alert--error" role="alert">{error}</div>
-      ) : !logs.length ? <div className="empty-state">No audit log entries match the current filters.</div> : (
+      {filterError && (
+        <p className="alert alert--error" role="alert">
+          {filterError}
+        </p>
+      )}
+      {inspectError && (
+        <p className="alert alert--error" role="alert">
+          {inspectError}
+        </p>
+      )}
+      {loading ? (
+        <div className="empty-card">Loading audit logs…</div>
+      ) : error ? (
+        <div className="alert alert--error" role="alert">
+          {error}
+        </div>
+      ) : !logs.length ? (
+        <div className="empty-state">
+          No audit log entries match the current filters.
+        </div>
+      ) : (
         <>
           <div className="table-scroll">
             <table className="audit-table">
-              <thead><tr>{TABLE_HEADERS.map((heading, index) => <th key={heading || `actions-${index}`}>{heading}</th>)}</tr></thead>
+              <thead>
+                <tr>
+                  {TABLE_HEADERS.map((heading, index) => (
+                    <th key={heading || `actions-${index}`}>{heading}</th>
+                  ))}
+                </tr>
+              </thead>
               <tbody>
                 {logs.map((entry) => {
-                  const targetLabel = entry.sessionId ? `Session #${entry.sessionId}` : entry.targetUserId ? `User #${entry.targetUserId}` : '—';
-                  const transitionLabel = entry.previousStatus || entry.newStatus ? `${entry.previousStatus || '—'} → ${entry.newStatus || '—'}` : '—';
+                  const targetLabel = entry.sessionId
+                    ? `Session #${entry.sessionId}`
+                    : entry.targetUserId
+                      ? `User #${entry.targetUserId}`
+                      : '—';
+                  const transitionLabel =
+                    entry.previousStatus || entry.newStatus
+                      ? `${entry.previousStatus || '—'} → ${entry.newStatus || '—'}`
+                      : '—';
                   return (
                     <tr key={entry.logId}>
-                      <td>#{entry.logId}</td><td>{entry.logType}</td>
-                      <td>{entry.actorType} {entry.adminId && ` (#${entry.adminId})`}</td>
-                      <td>{entry.actionType}</td><td>{targetLabel}</td><td>{transitionLabel}</td>
-                      <td>{entry.reason || '—'}</td><td>{formatDate(entry.createdAt)}</td>
-                      <td><button type="button" className="btn btn--outline btn--sm" disabled={inspectingId === entry.logId} onClick={() => handleInspectLog(entry.logId)}>{inspectingId === entry.logId ? 'Loading…' : 'Inspect'}</button></td>
+                      <td>#{entry.logId}</td>
+                      <td>{entry.logType}</td>
+                      <td>
+                        {entry.actorType}{' '}
+                        {entry.adminId && ` (#${entry.adminId})`}
+                      </td>
+                      <td>{entry.actionType}</td>
+                      <td>{targetLabel}</td>
+                      <td>{transitionLabel}</td>
+                      <td>{entry.reason || '—'}</td>
+                      <td>{formatDate(entry.createdAt)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn--outline btn--sm"
+                          disabled={inspectingId === entry.logId}
+                          onClick={() => handleInspectLog(entry.logId)}
+                        >
+                          {inspectingId === entry.logId
+                            ? 'Loading…'
+                            : 'Inspect'}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -148,18 +252,56 @@ export function AuditLogsTab({
           </div>
           {pagination && (
             <div className="audit-pagination">
-              <button type="button" className="btn btn--outline btn--sm" disabled={isFirstPage} onClick={() => onPageChange(pagination.page - 1)}>Previous</button>
-              <span>Page {pagination.page} of {totalPages} ({pagination.totalItems ?? logs.length} entries)</span>
-              <button type="button" className="btn btn--outline btn--sm" disabled={isLastPage} onClick={() => onPageChange(pagination.page + 1)}>Next</button>
+              <button
+                type="button"
+                className="btn btn--outline btn--sm"
+                disabled={isFirstPage}
+                onClick={() => onPageChange(pagination.page - 1)}
+              >
+                Previous
+              </button>
+              <span>
+                Page {pagination.page} of {totalPages} (
+                {pagination.totalItems ?? logs.length} entries)
+              </span>
+              <button
+                type="button"
+                className="btn btn--outline btn--sm"
+                disabled={isLastPage}
+                onClick={() => onPageChange(pagination.page + 1)}
+              >
+                Next
+              </button>
             </div>
           )}
         </>
       )}
       {selectedLog && (
-        <div className="audit-drawer-overlay" role="dialog" aria-modal="true" aria-label={`Audit log #${selectedLog.logId}`} onClick={(event) => { if (event.target === event.currentTarget) setSelectedLog(null); }}>
+        <div
+          className="audit-drawer-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Audit log #${selectedLog.logId}`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedLog(null);
+          }}
+        >
           <aside className="audit-drawer">
-            <div className="admin-toolbar"><h3 className="admin-section-title">Audit Log #{selectedLog.logId}</h3><button type="button" className="btn btn--outline btn--sm" onClick={() => setSelectedLog(null)}>Close</button></div>
-            <pre className="admin-json-preview">{JSON.stringify(selectedLog.raw ?? selectedLog, null, 2)}</pre>
+            <div className="admin-toolbar">
+              <h3 className="admin-section-title">
+                Audit Log #{selectedLog.logId}
+              </h3>
+              <button
+                type="button"
+                className="btn btn--outline btn--sm"
+                onClick={() => setSelectedLog(null)}
+              >
+                Close
+              </button>
+            </div>
+            <pre className="admin-json-preview">
+              {JSON.stringify(selectedLog.raw ?? selectedLog, null, 2)}
+            </pre>
           </aside>
         </div>
       )}

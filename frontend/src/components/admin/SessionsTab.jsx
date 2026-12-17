@@ -12,10 +12,16 @@ const SESSION_ACTIONS = {
 };
 
 function getSessionActions(status) {
-  if (status === 'PENDING_APPROVAL') return ['APPROVE_SESSION', 'RETURN_SESSION'];
+  if (status === 'PENDING_APPROVAL')
+    return ['APPROVE_SESSION', 'RETURN_SESSION'];
   if (status === 'SCHEDULED') return ['CANCEL_SESSION'];
   if (status === 'LIVE') {
-    return ['SUSPEND_SESSION', 'EXTEND_SESSION', 'CLOSE_SESSION', 'CANCEL_SESSION'];
+    return [
+      'SUSPEND_SESSION',
+      'EXTEND_SESSION',
+      'CLOSE_SESSION',
+      'CANCEL_SESSION',
+    ];
   }
   if (status === 'SUSPENDED') {
     return ['RESUME_SESSION', 'CLOSE_SESSION', 'CANCEL_SESSION'];
@@ -25,44 +31,70 @@ function getSessionActions(status) {
 
 function getStatusClass(status) {
   if (status === 'LIVE') return 'badge badge--open';
-  if (status === 'PENDING_APPROVAL' || status === 'SCHEDULED' || status === 'SUSPENDED') {
+  if (
+    status === 'PENDING_APPROVAL' ||
+    status === 'SCHEDULED' ||
+    status === 'SUSPENDED'
+  ) {
     return 'badge badge--warning';
   }
-  if (status === 'CLOSED' || status === 'CANCELLED') return 'badge badge--closed';
+  if (status === 'CLOSED' || status === 'CANCELLED')
+    return 'badge badge--closed';
   return 'badge badge--neutral';
 }
 
-export function SessionsTab({ sessions = [], loading, error, onActionRequest }) {
+export function SessionsTab({
+  sessions = [],
+  loading,
+  error,
+  onActionRequest,
+}) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchText, setSearchText] = useState('');
 
-  if (loading) return <div className='empty-card'>Loading auction sessions…</div>;
-  if (error) return <div className='alert alert--error' role='alert'>{error}</div>;
+  if (loading)
+    return <div className="empty-card">Loading auction sessions…</div>;
+  if (error)
+    return (
+      <div className="alert alert--error" role="alert">
+        {error}
+      </div>
+    );
 
-  const filteredSessions = sessions.filter((session) => (
-    (statusFilter === 'ALL' || session.status === statusFilter) &&
-    `${session.sessionId} ${session.title} ${session.sellerName || ''} ${session.sessionType || ''}`
-      .toLowerCase()
-      .includes(searchText.toLowerCase())
-  ));
+  const filteredSessions = sessions.filter(
+    (session) =>
+      (statusFilter === 'ALL' || session.status === statusFilter) &&
+      `${session.sessionId} ${session.title} ${session.sellerName || ''} ${session.sessionType || ''}`
+        .toLowerCase()
+        .includes(searchText.toLowerCase()),
+  );
 
   return (
-    <section aria-label='Manage auction sessions'>
-      <div className='filter-bar'>
+    <section aria-label="Manage auction sessions">
+      <div className="filter-bar">
         <input
-          className='filter-input'
-          aria-label='Search sessions'
-          placeholder='Search by ID, title or seller'
+          className="filter-input"
+          aria-label="Search sessions"
+          placeholder="Search by ID, title or seller"
           value={searchText}
           onChange={(event) => setSearchText(event.target.value)}
         />
         <select
-          className='filter-select'
-          aria-label='Filter sessions by status'
+          className="filter-select"
+          aria-label="Filter sessions by status"
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
         >
-          {['ALL', 'PENDING_APPROVAL', 'SCHEDULED', 'LIVE', 'SUSPENDED', 'CLOSED', 'CANCELLED', 'DRAFT'].map((sessionStatus) => (
+          {[
+            'ALL',
+            'PENDING_APPROVAL',
+            'SCHEDULED',
+            'LIVE',
+            'SUSPENDED',
+            'CLOSED',
+            'CANCELLED',
+            'DRAFT',
+          ].map((sessionStatus) => (
             <option key={sessionStatus} value={sessionStatus}>
               {sessionStatus === 'ALL' ? 'All statuses' : sessionStatus}
             </option>
@@ -70,30 +102,44 @@ export function SessionsTab({ sessions = [], loading, error, onActionRequest }) 
         </select>
       </div>
       {!filteredSessions.length ? (
-        <div className='empty-card'>No sessions match the current filters.</div>
+        <div className="empty-card">No sessions match the current filters.</div>
       ) : (
-        <div className='table-wrap'>
-          <table className='data-table'>
+        <div className="table-wrap">
+          <table className="data-table">
             <thead>
-              <tr><th>Session</th><th>Seller</th><th>Type</th><th>Status</th><th>Ends</th><th>Deposit</th><th>Actions</th></tr>
+              <tr>
+                <th>Session</th>
+                <th>Seller</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Ends</th>
+                <th>Deposit</th>
+                <th>Actions</th>
+              </tr>
             </thead>
             <tbody>
               {filteredSessions.map((session) => (
                 <tr key={session.sessionId}>
-                  <td><strong>#{session.sessionId}</strong> — {session.title}</td>
+                  <td>
+                    <strong>#{session.sessionId}</strong> — {session.title}
+                  </td>
                   <td>{session.sellerName || session.sellerId || '—'}</td>
                   <td>{session.sessionType || '—'}</td>
-                  <td><span className={getStatusClass(session.status)}>{session.status}</span></td>
+                  <td>
+                    <span className={getStatusClass(session.status)}>
+                      {session.status}
+                    </span>
+                  </td>
                   <td>{formatDate(session.endTime)}</td>
                   <td>{formatMoney(session.depositAmount)}</td>
                   <td>
-                    <div className='admin-actions-cell'>
+                    <div className="admin-actions-cell">
                       {getSessionActions(session.status).map((actionName) => {
                         const action = SESSION_ACTIONS[actionName];
                         return (
                           <button
                             key={actionName}
-                            type='button'
+                            type="button"
                             className={`btn ${action.className} btn--sm`}
                             onClick={() => onActionRequest(actionName, session)}
                           >

@@ -63,13 +63,17 @@ export function ConfirmActionModal({
       labelledBy={headingId}
     >
       <h2 id={headingId}>{title}</h2>
-      {description && <p className='table-sub'>{description}</p>}
-      <form onSubmit={handleSubmit} className='admin-confirm-form' aria-busy={submitting}>
+      {description && <p className="table-sub">{description}</p>}
+      <form
+        onSubmit={handleSubmit}
+        className="admin-confirm-form"
+        aria-busy={submitting}
+      >
         {showEndTime && (
-          <label className='admin-field'>
+          <label className="admin-field">
             <span>New end time{endTimeRequired ? ' *' : ' (optional)'}</span>
             <input
-              type='datetime-local'
+              type="datetime-local"
               value={endTime}
               disabled={submitting}
               onChange={(event) => {
@@ -80,14 +84,14 @@ export function ConfirmActionModal({
           </label>
         )}
         {(showReason || requireReason) && (
-          <label className='admin-field'>
+          <label className="admin-field">
             <span>Reason{requireReason ? ' *' : ' (optional)'}</span>
             <textarea
               rows={3}
               maxLength={500}
               value={reason}
               disabled={submitting}
-              placeholder='Enter justification (max 500 characters)'
+              placeholder="Enter justification (max 500 characters)"
               onChange={(event) => {
                 setReason(event.target.value);
                 setLocalError('');
@@ -95,14 +99,27 @@ export function ConfirmActionModal({
             />
           </label>
         )}
-        {localError && <p className='alert alert--error' role='alert'>{localError}</p>}
-        {error && <p className='alert alert--error' role='alert'>{error}</p>}
-        <div className='modal-actions'>
-          <button type='button' className='btn btn--outline' onClick={onCancel} disabled={submitting}>
+        {localError && (
+          <p className="alert alert--error" role="alert">
+            {localError}
+          </p>
+        )}
+        {error && (
+          <p className="alert alert--error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="btn btn--outline"
+            onClick={onCancel}
+            disabled={submitting}
+          >
             Cancel
           </button>
           <button
-            type='submit'
+            type="submit"
             className={`btn ${tone === 'danger' ? 'btn--danger' : tone === 'gold' ? 'btn--gold' : 'btn--primary'}`}
             disabled={submitting}
           >
