@@ -72,7 +72,11 @@ export function ReleasePassesTab({ passes, loading, error }) {
             </div>
           </dl>
           <footer className="release-pass__footer">
-            <span className="table-sub">This is a simulated release pass.</span>
+            <span className="table-sub">
+              {isMockMode()
+                ? 'This is a simulated release pass.'
+                : 'Present this pass at pickup with valid ID.'}
+            </span>
             <button
               type="button"
               className="btn btn--outline btn--sm no-print"

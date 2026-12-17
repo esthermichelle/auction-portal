@@ -2,7 +2,11 @@ import { useState } from 'react';
 import { ModalFrame } from './ModalFrame.jsx';
 import { formatMoney } from '../../utils/format.js';
 
-const PAY_CHANNELS = ['CARD', 'BANK_TRANSFER'];
+const PAYMENT_METHOD_LABELS = {
+  BANK_TRANSFER: 'Bank transfer',
+  CARD: 'Card',
+};
+const PAY_CHANNELS = Object.keys(PAYMENT_METHOD_LABELS);
 
 export function PayModal({
   open,
@@ -28,6 +32,7 @@ export function PayModal({
     <ModalFrame
       open={open}
       onClose={onClose}
+      dismissible={!submitting}
       labelledBy="pay-modal-title"
     >
       <h2 id="pay-modal-title">Pay for win</h2>
@@ -44,10 +49,14 @@ export function PayModal({
       <form onSubmit={handleSubmit}>
         <label>
           Payment channel
-          <select value={channel} onChange={(event) => setChannel(event.target.value)}>
+          <select
+            value={channel}
+            disabled={submitting}
+            onChange={(event) => setChannel(event.target.value)}
+          >
             {PAY_CHANNELS.map((option) => (
               <option key={option} value={option}>
-                {option}
+                {PAYMENT_METHOD_LABELS[option] ?? option}
               </option>
             ))}
           </select>
@@ -57,6 +66,7 @@ export function PayModal({
           <input
             type="text"
             value={reference}
+            disabled={submitting}
             onChange={(event) => setReference(event.target.value)}
             placeholder="Simulated reference"
           />

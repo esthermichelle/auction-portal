@@ -190,7 +190,10 @@ describe('BidderDashboardPage', () => {
     expect(
       await screen.findByText('2020 Mitsubishi L200 Double Cab 4x4 Pickup'),
     ).toBeTruthy();
-    expect(screen.getByText('PENDING_APPROVAL')).toBeTruthy();
+    expect(screen.queryByText('PENDING_APPROVAL')).toBeNull();
+    expect(screen.getAllByText('Pending approval').length).toBeGreaterThan(0);
+    // KPI counts only approved unpaid wins (WIN-9002), not the pending one.
+    expect(screen.getByText('1 approved & unpaid')).toBeTruthy();
 
     fireEvent.click(screen.getByText('Pay Now'));
 

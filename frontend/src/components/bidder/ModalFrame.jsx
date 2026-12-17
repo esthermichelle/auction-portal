@@ -1,19 +1,28 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Accessible modal frame: Escape closes the modal, focus is moved into the
- * dialog on open and restored on close, and the backdrop click closes it.
+ * Accessible modal frame: Escape/backdrop close when dismissible, focus is
+ * trapped inside the dialog, moved in on open and restored on close.
+ * Callbacks are held in refs so inline handlers do not re-run the effect
+ * (and steal focus) on parent re-renders.
  */
 export function ModalFrame({
   open,
   onClose,
+  dismissible = true,
   children,
   labelledBy,
 }) {
   const cardRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const dismissibleRef = useRef(dismissible);
+
+  onCloseRef.current = onClose;
+  dismissibleRef.current = dismissible;
 
   useEffect(() => {
     if (!open) return undefined;
+
     const previouslyFocused =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -21,12 +30,45 @@ export function ModalFrame({
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
+        if (!dismissibleRef.current) return;
         event.preventDefault();
-        onClose();
+        onCloseRef.current?.();
+        return;
+      }
+
+      if (event.key !== 'Tab' || !cardRef.current) {
+        return;
+      }
+
+      const focusable = Array.from(
+        cardRef.current.querySelectorAll(
+          [
+            'button:not(:disabled)',
+            '[href]',
+            'input:not(:disabled)',
+            'select:not(:disabled)',
+            'textarea:not(:disabled)',
+            '[tabindex]:not([tabindex="-1"])',
+          ].join(','),
+        ),
+      );
+
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
+
     const card = cardRef.current;
     if (card) {
       card.setAttribute('tabindex', '-1');
@@ -35,11 +77,9 @@ export function ModalFrame({
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
-      }
+      previouslyFocused?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -47,7 +87,9 @@ export function ModalFrame({
     <div
       className="modal-backdrop"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (dismissible && event.target === event.currentTarget) {
+          onCloseRef.current?.();
+        }
       }}
     >
       <div

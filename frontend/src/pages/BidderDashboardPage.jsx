@@ -43,10 +43,13 @@ export function BidderDashboardPage() {
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsError, setSessionsError] = useState('');
   const [wins, setWins] = useState([]);
+  const [winsLoading, setWinsLoading] = useState(true);
   const [winsError, setWinsError] = useState('');
   const [passes, setPasses] = useState([]);
+  const [passesLoading, setPassesLoading] = useState(true);
   const [passesError, setPassesError] = useState('');
   const [deposits, setDeposits] = useState([]);
+  const [depositsLoading, setDepositsLoading] = useState(true);
   const [depositsError, setDepositsError] = useState('');
 
   // Tab and modal state.
@@ -90,12 +93,14 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [search, statusFilter]);
+  }, [search, statusFilter, user?.userId]);
 
   // Load wins, release passes and deposits independently so a missing
-  // backend endpoint only affects its own section.
+  // backend endpoint only affects its own section. Each effect is keyed
+  // to the signed-in user and invalidates stale responses on change.
   useEffect(() => {
     let cancelled = false;
+    setWinsLoading(true);
     fetchMyWins()
       .then((data) => {
         if (!cancelled) {
@@ -110,14 +115,18 @@ export function BidderDashboardPage() {
             getErrorMessage(err, 'Could not load your wins.'),
           );
         }
+      })
+      .finally(() => {
+        if (!cancelled) setWinsLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user?.userId]);
 
   useEffect(() => {
     let cancelled = false;
+    setPassesLoading(true);
     fetchMyReleasePasses()
       .then((data) => {
         if (!cancelled) {
@@ -132,14 +141,18 @@ export function BidderDashboardPage() {
             getErrorMessage(err, 'Could not load release passes.'),
           );
         }
+      })
+      .finally(() => {
+        if (!cancelled) setPassesLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user?.userId]);
 
   useEffect(() => {
     let cancelled = false;
+    setDepositsLoading(true);
     fetchMyDeposits()
       .then((data) => {
         if (!cancelled) {
@@ -154,11 +167,14 @@ export function BidderDashboardPage() {
             getErrorMessage(err, 'Could not load deposits.'),
           );
         }
+      })
+      .finally(() => {
+        if (!cancelled) setDepositsLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user?.userId]);
 
   // Eligibility: user-level (no session) plus per-session evaluations.
   const userEvaluation = useMemo(
@@ -185,8 +201,10 @@ export function BidderDashboardPage() {
     (sum, deposit) => sum + Number(deposit.amount || 0),
     0,
   );
+  // Only seller-approved unpaid wins are actually payable now; pending
+  // approvals are not counted as immediately due.
   const paymentsDue = wins.filter(
-    (win) => win.paymentStatus !== 'PAID',
+    (win) => win.sellerApproval === 'APPROVED' && win.paymentStatus !== 'PAID',
   );
   const paymentsDueTotal = paymentsDue.reduce(
     (sum, win) => sum + Number(win.balanceDue || 0),
@@ -217,35 +235,53 @@ export function BidderDashboardPage() {
   // --- Actions -----------------------------------------------------------
 
   async function reloadAll() {
+    setSessionsLoading(true);
+    setWinsLoading(true);
+    setPassesLoading(true);
+    setDepositsLoading(true);
+    const results = await Promise.allSettled([
+      fetchAuctionSessions({ search, status: statusFilter }),
+      fetchMyWins(),
+      fetchMyReleasePasses(),
+      fetchMyDeposits(),
+    ]);
     try {
-      const data = await fetchAuctionSessions({ search, status: statusFilter });
-      setSessions(data);
-      setSessionsError('');
-    } catch (err) {
-      setSessionsError(
-        getErrorMessage(err, 'Could not reload auction sessions.'),
-      );
-    }
-    try {
-      const w = await fetchMyWins();
-      setWins(w);
-      setWinsError('');
-    } catch (err) {
-      setWinsError(getErrorMessage(err, 'Could not reload wins.'));
-    }
-    try {
-      const p = await fetchMyReleasePasses();
-      setPasses(p);
-      setPassesError('');
-    } catch (err) {
-      setPassesError(getErrorMessage(err, 'Could not reload release passes.'));
-    }
-    try {
-      const d = await fetchMyDeposits();
-      setDeposits(d);
-      setDepositsError('');
-    } catch (err) {
-      setDepositsError(getErrorMessage(err, 'Could not reload deposits.'));
+      const [sessionsResult, winsResult, passesResult, depositsResult] = results;
+      if (sessionsResult.status === 'fulfilled') {
+        setSessions(sessionsResult.value);
+        setSessionsError('');
+      } else {
+        setSessionsError(
+          getErrorMessage(sessionsResult.reason, 'Could not reload auction sessions.'),
+        );
+      }
+      if (winsResult.status === 'fulfilled') {
+        setWins(winsResult.value);
+        setWinsError('');
+      } else {
+        setWinsError(getErrorMessage(winsResult.reason, 'Could not reload wins.'));
+      }
+      if (passesResult.status === 'fulfilled') {
+        setPasses(passesResult.value);
+        setPassesError('');
+      } else {
+        setPassesError(
+          getErrorMessage(passesResult.reason, 'Could not reload release passes.'),
+        );
+      }
+      if (depositsResult.status === 'fulfilled') {
+        setDeposits(depositsResult.value);
+        setDepositsError('');
+      } else {
+        setDepositsError(
+          getErrorMessage(depositsResult.reason, 'Could not reload deposits.'),
+        );
+      }
+    } finally {
+      setSessionsLoading(false);
+      setWinsLoading(false);
+      setPassesLoading(false);
+      setDepositsLoading(false);
     }
   }
 
@@ -394,7 +430,7 @@ export function BidderDashboardPage() {
               {formatMoney(paymentsDueTotal)}
             </span>
             <span className="bidder-kpi__meta">
-              {paymentsDue.length} unpaid
+              {paymentsDue.length} approved &amp; unpaid
             </span>
           </div>
           <div className="bidder-kpi">
@@ -488,18 +524,21 @@ export function BidderDashboardPage() {
         {activeTab === 'wins' ? (
           <WinsPaymentsTab
             wins={wins}
-            loading={false}
+            loading={winsLoading}
             error={winsError}
-            onPayRequest={(winId) => setPayRequest({ winId })}
+            onPayRequest={(winId) => {
+              setPayError('');
+              setPayRequest({ winId });
+            }}
           />
         ) : null}
 
         {activeTab === 'passes' ? (
-          <ReleasePassesTab passes={passes} loading={false} error={passesError} />
+          <ReleasePassesTab passes={passes} loading={passesLoading} error={passesError} />
         ) : null}
 
         {activeTab === 'deposits' ? (
-          <DepositsTab deposits={deposits} loading={false} error={depositsError} />
+          <DepositsTab deposits={deposits} loading={depositsLoading} error={depositsError} />
         ) : null}
       </div>
 

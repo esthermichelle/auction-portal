@@ -1,5 +1,19 @@
 import { formatDate, formatMoney } from '../../utils/format.js';
 
+const SELLER_APPROVAL_LABELS = {
+  APPROVED: 'Approved',
+  PENDING_APPROVAL: 'Pending approval',
+  REJECTED: 'Rejected',
+};
+
+function sellerApprovalLabel(status) {
+  if (SELLER_APPROVAL_LABELS[status]) return SELLER_APPROVAL_LABELS[status];
+  return String(status || '—')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/^\w/, (c) => c.toUpperCase());
+}
+
 export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
   if (loading) {
     return <div className="empty-card bidder-loading">Loading wins…</div>;
@@ -33,7 +47,11 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
                     : 'badge--warning'
                 }`}
               >
-                {win.paymentStatus === 'PAID' ? 'Paid' : 'Awaiting payment'}
+                {win.paymentStatus === 'PAID'
+                  ? 'Paid'
+                  : win.sellerApproval === 'APPROVED'
+                    ? 'Awaiting payment'
+                    : 'Pending approval'}
               </span>
             </header>
             <dl className="detail-grid">
@@ -51,7 +69,7 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
               </div>
               <div>
                 <dt>Seller approval</dt>
-                <dd>{win.sellerApproval}</dd>
+                <dd>{sellerApprovalLabel(win.sellerApproval)}</dd>
               </div>
               <div>
                 <dt>Payment deadline</dt>

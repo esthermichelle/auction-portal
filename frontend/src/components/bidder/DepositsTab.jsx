@@ -15,7 +15,8 @@ function statusBadgeClass(status) {
   if (status === 'ELIGIBLE') return 'badge badge--deposit-applied';
   if (status === 'HELD') return 'badge badge--deposit-held';
   if (status === 'FORFEITED') return 'badge badge--deposit-forfeited';
-  return 'badge badge--deposit-refunded';
+  if (status === 'REFUNDED') return 'badge badge--deposit-refunded';
+  return 'badge badge--neutral';
 }
 
 export function DepositsTab({ deposits, loading, error }) {
