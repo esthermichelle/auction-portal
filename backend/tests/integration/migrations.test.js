@@ -1,6 +1,10 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool } from '../../src/db/pool.js';
-import { listPublicTables, runTestMigrations } from '../helpers/db.js';
+import {
+  listPublicTables,
+  resetDatabase,
+  runTestMigrations,
+} from '../helpers/db.js';
 
 const EXPECTED_TABLES = [
   'admin',
@@ -188,6 +192,11 @@ async function rollbackTo(name, { includeTarget = true } = {}) {
 }
 
 describe('SQL migrations (up -> down -> up)', () => {
+  beforeEach(async () => {
+    await runTestMigrations('up');
+    await resetDatabase();
+  });
+
   afterAll(async () => {
     await runTestMigrations('up');
     await pool.end();
