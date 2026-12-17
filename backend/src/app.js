@@ -21,11 +21,16 @@ import { reportsRouter } from './modules/reports/reports.routes.js';
 import { sessionsRouter } from './modules/sessions/sessions.routes.js';
 import { storageSitesRouter } from './modules/storage-sites/storage-sites.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
+import {
+  createLocalPhotoStorage,
+  PHOTO_URL_PATH,
+} from './storage/photo-storage.js';
 
 export function createApp({
   config = env,
   rateLimitOverrides,
   registerRoutes,
+  photoStorage,
 } = {}) {
   const app = express();
 
@@ -65,6 +70,30 @@ export function createApp({
 
   app.use(cookieParser());
   app.use(express.json({ limit: '16kb' }));
+
+  // Item photos (local disk for now; see src/storage/photo-storage.js).
+  // Served to the frontend on another origin, so allow cross-origin <img>.
+  app.locals.photoStorage =
+    photoStorage ??
+    createLocalPhotoStorage({
+      uploadsDir: config.uploadsDir,
+      publicApiUrl: config.publicApiUrl,
+    });
+  if (app.locals.photoStorage.itemsDir) {
+    app.use(
+      PHOTO_URL_PATH,
+      express.static(app.locals.photoStorage.itemsDir, {
+        index: false,
+        dotfiles: 'ignore',
+        redirect: false,
+        maxAge: '365d',
+        immutable: true,
+        setHeaders: (res) => {
+          res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        },
+      }),
+    );
+  }
 
   app.get('/health', async (_req, res) => {
     await verifyDatabaseConnection();
