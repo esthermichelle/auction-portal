@@ -17,6 +17,7 @@ import { lotsRouter } from './modules/lots/lots.routes.js';
 import { participationsRouter } from './modules/participations/participations.routes.js';
 import { paymentsRouter } from './modules/payments/payments.routes.js';
 import { releasePassesRouter } from './modules/release-passes/release-passes.routes.js';
+import { reportsRouter } from './modules/reports/reports.routes.js';
 import { sessionsRouter } from './modules/sessions/sessions.routes.js';
 import { storageSitesRouter } from './modules/storage-sites/storage-sites.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
@@ -72,6 +73,7 @@ export function createApp({
 
   app.use('/api/auth', authRouter);
   app.use('/api/audit-logs', auditRouter);
+  app.use('/api/reports', reportsRouter);
   app.use('/api/storage-sites', storageSitesRouter);
   app.use('/api/government-bodies', governmentBodiesRouter);
   app.use('/api/lots', lotsRouter);
