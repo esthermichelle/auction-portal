@@ -155,6 +155,19 @@ export async function markParticipationRefunded(bidderId, sessionId, client) {
   return rows[0] ? mapRegistration(rows[0]) : null;
 }
 
+export async function markParticipationForfeited(bidderId, sessionId, client) {
+  const { rows } = await client.query(
+    `UPDATE participates_in
+     SET refund_status = 'FORFEITED'
+     WHERE bidder_id = $1
+       AND session_id = $2
+       AND refund_status IN ('HELD', 'ELIGIBLE')
+     RETURNING ${registrationColumns}`,
+    [bidderId, sessionId],
+  );
+  return rows[0] ? mapRegistration(rows[0]) : null;
+}
+
 export async function insertDeposit({ bidderId, sessionId, amount, paymentMethod, transactionReference }, client) {
   const { rows } = await client.query(
     `INSERT INTO payment (payment_type, payment_status, amount, bidder_id,

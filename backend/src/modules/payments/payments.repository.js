@@ -182,3 +182,107 @@ export async function markLotSold(lotId, client) {
     ? { lotId: rows[0].lot_id, lotStatus: rows[0].lot_status }
     : null;
 }
+
+// --- Overdue Default Locks & Writes ---
+
+// Locks the target listing plus any other pending-approval or unsettled
+// listings for the same bidder/session in listing_id order so concurrent
+// approveWinner and payInstallment calls serialize cleanly without deadlocks.
+export async function lockBidderSessionListingsForDefault(
+  { sessionId, bidderId, targetListingId },
+  client,
+) {
+  const { rows } = await client.query(
+    `SELECT
+       listing_id,
+       session_id,
+       lot_id,
+       listing_status,
+       winner_bidder_id
+     FROM auction_listing
+     WHERE session_id = $1
+       AND winner_bidder_id = $2
+       AND (
+         listing_id = $3
+         OR listing_status IN (
+           'PENDING_APPROVAL',
+           'AWAITING_DOWN_PAYMENT',
+           'AWAITING_FINAL_PAYMENT'
+         )
+       )
+     ORDER BY listing_id ASC
+     FOR UPDATE`,
+    [sessionId, bidderId, targetListingId],
+  );
+
+  return rows.map((row) => ({
+    listingId: row.listing_id,
+    sessionId: row.session_id,
+    lotId: row.lot_id,
+    listingStatus: row.listing_status,
+    winnerBidderId: row.winner_bidder_id,
+  }));
+}
+
+export async function lockInstallmentsForListings(listingIds, client) {
+  if (listingIds.length === 0) {
+    return [];
+  }
+
+  const { rows } = await client.query(
+    `SELECT
+       ${PAYMENT_COLUMNS},
+       (due_date IS NOT NULL AND due_date < NOW()) AS is_overdue
+     FROM payment
+     WHERE listing_id = ANY($1::bigint[])
+     ORDER BY payment_id ASC
+     FOR UPDATE`,
+    [listingIds],
+  );
+
+  return rows.map((row) => ({
+    ...mapPayment(row),
+    isOverdue: Boolean(row.is_overdue),
+  }));
+}
+
+export async function applyDefaultToInstallments(
+  { overduePaymentId, listingIds },
+  client,
+) {
+  const { rows } = await client.query(
+    `UPDATE payment
+     SET payment_status = CASE
+       WHEN payment_id = $1 THEN 'OVERDUE'
+       WHEN payment_status = 'PENDING' THEN 'CANCELLED'
+       WHEN payment_status = 'PAID' AND payment_type = 'DOWN_PAYMENT' THEN 'FORFEITED'
+       ELSE payment_status
+     END
+     WHERE listing_id = ANY($2::bigint[])
+       AND (
+         payment_id = $1
+         OR payment_status = 'PENDING'
+         OR (payment_status = 'PAID' AND payment_type = 'DOWN_PAYMENT')
+       )
+     RETURNING ${PAYMENT_COLUMNS}`,
+    [overduePaymentId, listingIds],
+  );
+
+  return rows.map(mapPayment);
+}
+
+export async function markListingsDefaulted(listingIds, client) {
+  const { rows } = await client.query(
+    `UPDATE auction_listing
+     SET listing_status = 'DEFAULTED'
+     WHERE listing_id = ANY($1::bigint[])
+     RETURNING listing_id, lot_id, listing_status`,
+    [listingIds],
+  );
+
+  return rows.map((row) => ({
+    listingId: row.listing_id,
+    lotId: row.lot_id,
+    listingStatus: row.listing_status,
+  }));
+}

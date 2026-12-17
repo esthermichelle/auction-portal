@@ -21,7 +21,46 @@ import { insertUserAuditLog } from '../audit/audit.service.js';
 import * as listingsRepository from '../listings/listings.repository.js';
 import * as lotsRepository from '../lots/lots.repository.js';
 import * as participationsRepository from '../participations/participations.repository.js';
+import * as sessionsRepository from '../sessions/sessions.repository.js';
+import * as usersRepository from '../users/users.repository.js';
 import * as paymentsRepository from './payments.repository.js';
+
+const UNSETTLED_LISTING_STATUSES = new Set([
+  LISTING_STATUSES.AWAITING_DOWN_PAYMENT,
+  LISTING_STATUSES.AWAITING_FINAL_PAYMENT,
+]);
+
+function compareBigIntIds(a, b) {
+  const left = BigInt(a);
+  const right = BigInt(b);
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+function buildDefaultAuditDescription({
+  sessionId,
+  targetListingId,
+  paymentId,
+  paymentType,
+  cascadedListingIds,
+  previousAccountStatus,
+  newAccountStatus,
+}) {
+  const parts = [
+    `Overdue ${paymentType} (payment ${paymentId}) on listing ${targetListingId} in session ${sessionId}`,
+  ];
+  if (cascadedListingIds.length > 0) {
+    parts.push(`cascaded default to listings ${cascadedListingIds.join(', ')}`);
+  }
+  parts.push('deposit forfeited');
+  if (previousAccountStatus !== newAccountStatus) {
+    parts.push(`account set to ${newAccountStatus}`);
+  } else {
+    parts.push(`account status kept as ${previousAccountStatus}`);
+  }
+  return parts.join('; ');
+}
 
 export async function listMyPayments(
   bidderId,
@@ -255,5 +294,167 @@ export async function refundDeposit(
     );
 
     return { registration: updated };
+  });
+}
+
+export async function processOverduePayment(paymentId) {
+  return withTransaction(async (client) => {
+    const context = await paymentsRepository.findPaymentSettlementContext(
+      paymentId,
+      client,
+    );
+    if (!context) {
+      throw new AppError(404, 'Payment not found');
+    }
+    if (
+      context.paymentType === PAYMENT_TYPES.DEPOSIT ||
+      context.listingId === null ||
+      context.sessionId === null
+    ) {
+      throw new AppError(
+        400,
+        'Only installment payments can be processed as overdue',
+      );
+    }
+
+    // Lock order: AUCTION_SESSION -> AUCTION_LISTING -> LOT -> PARTICIPATES_IN -> PAYMENT -> USER.
+    const session = await listingsRepository.lockSessionForDecision(
+      context.sessionId,
+      client,
+    );
+    if (!session) {
+      throw new AppError(404, 'Auction session not found');
+    }
+
+    const lockedListings =
+      await paymentsRepository.lockBidderSessionListingsForDefault(
+        {
+          sessionId: context.sessionId,
+          bidderId: context.bidderId,
+          targetListingId: context.listingId,
+        },
+        client,
+      );
+
+    const targetListing = lockedListings.find(
+      (row) => String(row.listingId) === String(context.listingId),
+    );
+    if (
+      !targetListing ||
+      !UNSETTLED_LISTING_STATUSES.has(targetListing.listingStatus)
+    ) {
+      return { processed: false };
+    }
+
+    const listingsToDefault = lockedListings.filter((row) =>
+      UNSETTLED_LISTING_STATUSES.has(row.listingStatus),
+    );
+    const listingIdsToDefault = listingsToDefault.map((row) => row.listingId);
+    const lotIdsToDefault = [
+      ...new Set(listingsToDefault.map((row) => row.lotId)),
+    ].sort(compareBigIntIds);
+
+    await sessionsRepository.lockLots(lotIdsToDefault, client);
+
+    const participation = await participationsRepository.lockParticipation(
+      context.bidderId,
+      context.sessionId,
+      client,
+    );
+
+    const installments = await paymentsRepository.lockInstallmentsForListings(
+      listingIdsToDefault,
+      client,
+    );
+
+    const user = await usersRepository.lockUserById(context.bidderId, client);
+    if (!user) {
+      throw new AppError(404, 'Bidder account not found');
+    }
+
+    const targetPayment = installments.find(
+      (row) => String(row.paymentId) === String(paymentId),
+    );
+    if (
+      !targetPayment ||
+      targetPayment.paymentStatus !== PAYMENT_STATUSES.PENDING ||
+      !targetPayment.isOverdue
+    ) {
+      return { processed: false };
+    }
+
+    const updatedPayments = await paymentsRepository.applyDefaultToInstallments(
+      {
+        overduePaymentId: targetPayment.paymentId,
+        listingIds: listingIdsToDefault,
+      },
+      client,
+    );
+
+    await paymentsRepository.markListingsDefaulted(listingIdsToDefault, client);
+    await sessionsRepository.releaseLots(lotIdsToDefault, client);
+
+    const forfeitedParticipation =
+      await participationsRepository.markParticipationForfeited(
+        context.bidderId,
+        context.sessionId,
+        client,
+      );
+
+    const previousAccountStatus = user.accountStatus;
+    const shouldDefaultAccount =
+      previousAccountStatus === USER_ACCOUNT_STATUSES.ACTIVE;
+    const newAccountStatus = shouldDefaultAccount
+      ? USER_ACCOUNT_STATUSES.DEFAULTED
+      : previousAccountStatus;
+
+    if (shouldDefaultAccount) {
+      await usersRepository.updateUserAccountStatus(
+        context.bidderId,
+        USER_ACCOUNT_STATUSES.DEFAULTED,
+        client,
+      );
+    }
+
+    const cascadedListingIds = listingIdsToDefault.filter(
+      (id) => String(id) !== String(context.listingId),
+    );
+
+    await insertUserAuditLog(
+      {
+        actorType: AUDIT_ACTOR_TYPES.SYSTEM,
+        actionType: USER_AUDIT_ACTIONS.AUTO_DEFAULT_BIDDER,
+        adminId: null,
+        actionDescription: buildDefaultAuditDescription({
+          sessionId: context.sessionId,
+          targetListingId: context.listingId,
+          paymentId: targetPayment.paymentId,
+          paymentType: targetPayment.paymentType,
+          cascadedListingIds,
+          previousAccountStatus,
+          newAccountStatus,
+        }),
+        targetUserId: context.bidderId,
+        previousAccountStatus,
+        newAccountStatus,
+      },
+      client,
+    );
+
+    return {
+      processed: true,
+      paymentId: targetPayment.paymentId,
+      sessionId: context.sessionId,
+      bidderId: context.bidderId,
+      defaultedListingIds: listingIdsToDefault,
+      releasedLotIds: lotIdsToDefault,
+      payments: updatedPayments,
+      refundStatus:
+        forfeitedParticipation?.refundStatus ??
+        participation?.refundStatus ??
+        null,
+      previousAccountStatus,
+      accountStatus: newAccountStatus,
+    };
   });
 }
