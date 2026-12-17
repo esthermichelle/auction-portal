@@ -15,6 +15,8 @@ import { listingsRouter } from './modules/listings/listings.routes.js';
 import { itemsRouter } from './modules/lots/items.routes.js';
 import { lotsRouter } from './modules/lots/lots.routes.js';
 import { participationsRouter } from './modules/participations/participations.routes.js';
+import { paymentsRouter } from './modules/payments/payments.routes.js';
+import { releasePassesRouter } from './modules/release-passes/release-passes.routes.js';
 import { sessionsRouter } from './modules/sessions/sessions.routes.js';
 import { storageSitesRouter } from './modules/storage-sites/storage-sites.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
@@ -75,6 +77,8 @@ export function createApp({
   app.use('/api/lots', lotsRouter);
   app.use('/api/items', itemsRouter);
   app.use('/api', participationsRouter);
+  app.use('/api', paymentsRouter);
+  app.use('/api', releasePassesRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/sessions', sessionsRouter);
   app.use('/api/listings', listingsRouter);

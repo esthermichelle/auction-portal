@@ -87,6 +87,74 @@ export const SESSION_TYPES = Object.freeze({
 
 export const SESSION_TYPE_VALUES = Object.freeze(Object.values(SESSION_TYPES));
 
+// --- Auction Listings & Settlement ---
+
+export const LISTING_STATUSES = Object.freeze({
+  SCHEDULED: 'SCHEDULED',
+  LIVE: 'LIVE',
+  PENDING_APPROVAL: 'PENDING_APPROVAL',
+  AWAITING_DOWN_PAYMENT: 'AWAITING_DOWN_PAYMENT',
+  AWAITING_FINAL_PAYMENT: 'AWAITING_FINAL_PAYMENT',
+  PAID: 'PAID',
+  UNSOLD: 'UNSOLD',
+  REJECTED: 'REJECTED',
+  DEFAULTED: 'DEFAULTED',
+  CANCELLED: 'CANCELLED',
+});
+
+export const LISTING_STATUS_VALUES = Object.freeze(
+  Object.values(LISTING_STATUSES),
+);
+
+export const APPROVAL_STATUSES = Object.freeze({
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+});
+
+export const APPROVAL_STATUS_VALUES = Object.freeze(
+  Object.values(APPROVAL_STATUSES),
+);
+
+export const PAYMENT_TYPES = Object.freeze({
+  DEPOSIT: 'DEPOSIT',
+  DOWN_PAYMENT: 'DOWN_PAYMENT',
+  FINAL_BALANCE: 'FINAL_BALANCE',
+});
+
+export const PAYMENT_TYPE_VALUES = Object.freeze(Object.values(PAYMENT_TYPES));
+
+export const PAYMENT_STATUSES = Object.freeze({
+  PENDING: 'PENDING',
+  PAID: 'PAID',
+  OVERDUE: 'OVERDUE',
+  FORFEITED: 'FORFEITED',
+  CANCELLED: 'CANCELLED',
+});
+
+export const PAYMENT_STATUS_VALUES = Object.freeze(
+  Object.values(PAYMENT_STATUSES),
+);
+
+export const REFUND_STATUSES = Object.freeze({
+  HELD: 'HELD',
+  ELIGIBLE: 'ELIGIBLE',
+  REFUNDED: 'REFUNDED',
+  FORFEITED: 'FORFEITED',
+});
+
+export const REFUND_STATUS_VALUES = Object.freeze(
+  Object.values(REFUND_STATUSES),
+);
+
+export const RELEASE_PASS_STATUSES = Object.freeze({
+  ISSUED: 'ISSUED',
+});
+
+export const RELEASE_PASS_STATUS_VALUES = Object.freeze(
+  Object.values(RELEASE_PASS_STATUSES),
+);
+
 // --- Audit Logs ---
 
 export const AUDIT_LOG_TYPES = Object.freeze({

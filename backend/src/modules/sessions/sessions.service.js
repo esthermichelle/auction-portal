@@ -1,5 +1,6 @@
 import {
   AUDIT_ACTOR_TYPES,
+  LISTING_STATUSES,
   SESSION_AUDIT_ACTIONS,
   SESSION_STATUSES,
   SESSION_TYPES,
@@ -680,5 +681,93 @@ export async function openDueSessions() {
       );
     }
     return sessionIds;
+  });
+}
+
+// for Phase 7 SYSTEM jobs; closes one ended LIVE session atomically.
+export async function closeSession(
+  sessionId,
+  { actorType = AUDIT_ACTOR_TYPES.SYSTEM } = {},
+) {
+  if (actorType !== AUDIT_ACTOR_TYPES.SYSTEM) {
+    throw new TypeError('closeSession must run with actorType SYSTEM');
+  }
+
+  return withTransaction(async (client) => {
+    // Lock order: AUCTION_SESSION -> AUCTION_LISTING -> LOT -> PARTICIPATES_IN.
+    const session = await requireLockedSession(sessionId, client);
+    if (session.sessionStatus !== SESSION_STATUSES.LIVE) {
+      throw new AppError(409, 'Only live sessions can be closed');
+    }
+    if (session.endsInFuture) {
+      throw new AppError(409, 'Session has not reached its end time yet');
+    }
+
+    const listings = await repository.lockSessionListings(sessionId, client);
+    const liveListings = listings.filter(
+      ({ listingStatus }) => listingStatus === LISTING_STATUSES.LIVE,
+    );
+
+    const winningBids = await repository.findWinningBidsForListings(
+      liveListings.map(({ listingId }) => listingId),
+      client,
+    );
+    const winningBidByListingId = new Map(
+      winningBids.map((bid) => [bid.listingId, bid]),
+    );
+
+    const wonListings = [];
+    const unsoldListings = [];
+    for (const listing of liveListings) {
+      const winner = winningBidByListingId.get(listing.listingId);
+      if (winner) {
+        wonListings.push(winner);
+      } else {
+        unsoldListings.push(listing);
+      }
+    }
+
+    if (unsoldListings.length > 0) {
+      const unsoldLotIds = unsoldListings.map(({ lotId }) => lotId);
+      await repository.lockLots(unsoldLotIds, client);
+      await repository.markListingsUnsold(
+        unsoldListings.map(({ listingId }) => listingId),
+        client,
+      );
+      await repository.releaseLots(unsoldLotIds, client);
+    }
+
+    if (wonListings.length > 0) {
+      await repository.markListingsPendingApproval(wonListings, client);
+    }
+
+    await repository.lockSessionParticipations(sessionId, client);
+    const winningBidderIds = [
+      ...new Set(wonListings.map(({ winnerBidderId }) => winnerBidderId)),
+    ];
+    await repository.markNonWinnerDepositsEligible(
+      sessionId,
+      winningBidderIds,
+      client,
+    );
+
+    const updated = await repository.updateSessionStatus(
+      sessionId,
+      SESSION_STATUSES.CLOSED,
+      client,
+    );
+
+    await insertSessionAuditLog(
+      {
+        actorType,
+        actionType: SESSION_AUDIT_ACTIONS.CLOSE_SESSION,
+        sessionId,
+        previousSessionStatus: session.sessionStatus,
+        newSessionStatus: SESSION_STATUSES.CLOSED,
+      },
+      client,
+    );
+
+    return updated;
   });
 }
