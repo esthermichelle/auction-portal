@@ -291,7 +291,7 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         approvalDate: '2026-03-11T10:00:00Z',
       });
 
-      // Session 3 (Feb): DRAFT, 0 participants, 0 listings (tests NULLS LAST on avgWinningPrice)
+      // Session 3 (Feb): DRAFT, 0 participants, 0 listings
       const session3 = await createSession({
         sellerId: sellerA.userId,
         sessionType: 'SINGLE_VEHICLES',
@@ -320,35 +320,25 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         sessionType: 'SINGLE_VEHICLES',
         sessionStatus: 'CLOSED',
         startTime: '2026-01-10T10:00:00.000Z',
-        endTime: '2026-01-10T12:00:00.000Z',
-        depositAmount: '500.00',
-        sellerId: sellerA.userId,
-        sellerName: 'Mona Hassan',
         participantCount: 3,
-        listingCount: 4,
         paidListingCount: 2,
-        unsoldListingCount: 1,
-        defaultedListingCount: 1,
         realizedRevenue: '433.34',
-        minWinningPrice: '100.01',
-        avgWinningPrice: '216.67',
-        maxWinningPrice: '333.33',
       });
 
-      // Sort by avgWinningPrice desc with NULLS LAST: Session 2 (500.00) -> Session 1 (216.67) -> Session 3 (null)
-      const avgDescRes = await request(app)
+      // Sort by realizedRevenue desc: Session 2 (500.00) -> Session 1 (433.34) -> Session 3 (0.00)
+      const revDescRes = await request(app)
         .get(
-          '/api/reports/detailed/sessions-performance?sortBy=avgWinningPrice&sortOrder=desc',
+          '/api/reports/detailed/sessions-performance?sortBy=realizedRevenue&sortOrder=desc',
         )
         .set('Cookie', adminAuth.cookie);
 
-      expect(avgDescRes.status).toBe(200);
-      expect(avgDescRes.body.data.map((r) => r.sessionId)).toEqual([
+      expect(revDescRes.status).toBe(200);
+      expect(revDescRes.body.data.map((r) => r.sessionId)).toEqual([
         session2.sessionId,
         session1.sessionId,
         session3.sessionId,
       ]);
-      expect(avgDescRes.body.data[2].avgWinningPrice).toBeNull();
+      expect(revDescRes.body.data[2].realizedRevenue).toBe('0.00');
 
       // Sort by participantCount desc + pagination (page=1, limit=2)
       const pagedRes = await request(app)
@@ -371,10 +361,10 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         hasPrevPage: false,
       });
 
-      // Filters: sellerId + sessionStatus + date range
+      // Filters: sessionType + sessionStatus + date range
       const filteredRes = await request(app)
         .get(
-          `/api/reports/detailed/sessions-performance?sellerId=${sellerA.userId}&sessionStatus=CLOSED&from=2026-01-01T00:00:00Z&to=2026-01-31T23:59:59Z`,
+          '/api/reports/detailed/sessions-performance?sessionType=SINGLE_VEHICLES&sessionStatus=CLOSED&from=2026-01-01T00:00:00Z&to=2026-01-31T23:59:59Z',
         )
         .set('Cookie', adminAuth.cookie);
 
@@ -386,7 +376,7 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
   });
 
   describe('GET /api/reports/detailed/inventory-by-storage-site', () => {
-    it('counts DISTINCT lots vs items and computes exact scrap weights per yard with lotType filtering and sorting', async () => {
+    it('counts DISTINCT lots and computes exact scrap weight per yard with lotType filtering and sorting', async () => {
       const admin = await createAdmin();
       const adminAuth = await createAuth(admin.userId);
 
@@ -461,14 +451,8 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
           location: 'Alexandria',
           totalLots: 2,
           availableLots: 1,
-          listedLots: 0,
           soldLots: 1,
-          carItemCount: 3,
-          scrapItemCount: 2,
           totalScrapWeight: '325.75',
-          minScrapWeight: '125.50',
-          avgScrapWeight: '162.88',
-          maxScrapWeight: '200.25',
         },
         {
           yardId: yardCairo.yardId,
@@ -476,14 +460,8 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
           location: 'Cairo',
           totalLots: 1,
           availableLots: 0,
-          listedLots: 1,
           soldLots: 0,
-          carItemCount: 1,
-          scrapItemCount: 0,
           totalScrapWeight: '0.00',
-          minScrapWeight: null,
-          avgScrapWeight: null,
-          maxScrapWeight: null,
         },
         {
           yardId: yardEmpty.yardId,
@@ -491,45 +469,37 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
           location: 'Suez',
           totalLots: 0,
           availableLots: 0,
-          listedLots: 0,
           soldLots: 0,
-          carItemCount: 0,
-          scrapItemCount: 0,
           totalScrapWeight: '0.00',
-          minScrapWeight: null,
-          avgScrapWeight: null,
-          maxScrapWeight: null,
         },
       ]);
 
-      // Filter by lotType=BULK: only Alexandria's BULK lot & its 3 cars should count; scrap weight becomes 0.00
+      // Filter by lotType=BULK: only Alexandria's BULK lot counts; scrap weight becomes 0.00
       const bulkRes = await request(app)
         .get(
-          '/api/reports/detailed/inventory-by-storage-site?lotType=BULK&sortBy=carItemCount&sortOrder=desc',
+          '/api/reports/detailed/inventory-by-storage-site?lotType=BULK&sortBy=totalLots&sortOrder=desc',
         )
         .set('Cookie', adminAuth.cookie);
 
       expect(bulkRes.status).toBe(200);
-      expect(bulkRes.body.data[0]).toMatchObject({
+      expect(bulkRes.body.data[0]).toEqual({
         yardId: yardAlex.yardId,
+        yardName: 'Alexandria Port Yard',
+        location: 'Alexandria',
         totalLots: 1,
         availableLots: 1,
         soldLots: 0,
-        carItemCount: 3,
-        scrapItemCount: 0,
         totalScrapWeight: '0.00',
-        avgScrapWeight: null,
       });
       expect(bulkRes.body.data[1]).toMatchObject({
         yardId: yardCairo.yardId,
         totalLots: 0,
-        carItemCount: 0,
       });
     });
   });
 
   describe('GET /api/reports/detailed/bidder-activity', () => {
-    it('aggregates INDIVIDUAL and DEALER activity without fan-out and supports filters and sorting', async () => {
+    it('aggregates INDIVIDUAL and DEALER activity without fan-out and supports bidderType filter and sorting', async () => {
       const admin = await createAdmin();
       const adminAuth = await createAuth(admin.userId);
       const seller = await createSeller();
@@ -540,14 +510,12 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         accountStatus: 'ACTIVE',
         fname: 'Karim',
         lname: 'Adel',
-        email: 'karim@example.test',
       });
       const dealerBidder = await createBidder({
         bidderType: 'DEALER',
         verificationStatus: 'VERIFIED',
         accountStatus: 'DEFAULTED',
         companyName: 'Nile Auto Trading',
-        email: 'nile@example.test',
       });
       const idleBidder = await createBidder({
         bidderType: 'INDIVIDUAL',
@@ -555,7 +523,6 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         accountStatus: 'ACTIVE',
         fname: 'Sara',
         lname: 'Youssef',
-        email: 'sara@example.test',
       });
 
       const session1 = await createSession({
@@ -567,16 +534,7 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         sessionStatus: 'CLOSED',
       });
 
-      // Karim joins 2 sessions, places 3 bids, wins 2 PAID listings (100.01 + 200.00 = 300.01)
-      await insertParticipation({
-        bidderId: indBidder.userId,
-        sessionId: session1.sessionId,
-      });
-      await insertParticipation({
-        bidderId: indBidder.userId,
-        sessionId: session2.sessionId,
-      });
-
+      // Karim places 3 bids and wins 2 PAID listings (100.01 + 200.00 = 300.01)
       const l1 = await createListing({
         sessionId: session1.sessionId,
         lotId: (await createLot({ lotStatus: 'SOLD' })).lotId,
@@ -622,11 +580,7 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         bidAmount: '200.00',
       });
 
-      // Nile Auto Trading joins 1 session, places 1 bid, wins 1 DEFAULTED listing (400.00 -> NOT counted in totalSpent!)
-      await insertParticipation({
-        bidderId: dealerBidder.userId,
-        sessionId: session1.sessionId,
-      });
+      // Nile Auto Trading places 1 bid and wins 1 DEFAULTED listing (400.00 -> NOT in totalSpent!)
       const l3 = await createListing({
         sessionId: session1.sessionId,
         lotId: (await createLot({ lotStatus: 'AVAILABLE' })).lotId,
@@ -657,58 +611,35 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         {
           bidderId: indBidder.userId,
           displayName: 'Karim Adel',
-          email: 'karim@example.test',
           bidderType: 'INDIVIDUAL',
-          verificationStatus: 'VERIFIED',
-          accountStatus: 'ACTIVE',
-          sessionsJoined: 2,
           bidsPlaced: 3,
           lotsWon: 2,
-          lotsPaid: 2,
           lotsDefaulted: 0,
           totalSpent: '300.01',
-          avgWinningPrice: '150.01',
-          maxWinningPrice: '200.00',
         },
         {
           bidderId: dealerBidder.userId,
           displayName: 'Nile Auto Trading',
-          email: 'nile@example.test',
           bidderType: 'DEALER',
-          verificationStatus: 'VERIFIED',
-          accountStatus: 'DEFAULTED',
-          sessionsJoined: 1,
           bidsPlaced: 1,
           lotsWon: 1,
-          lotsPaid: 0,
           lotsDefaulted: 1,
           totalSpent: '0.00',
-          avgWinningPrice: null,
-          maxWinningPrice: null,
         },
         {
           bidderId: idleBidder.userId,
           displayName: 'Sara Youssef',
-          email: 'sara@example.test',
           bidderType: 'INDIVIDUAL',
-          verificationStatus: 'PENDING',
-          accountStatus: 'ACTIVE',
-          sessionsJoined: 0,
           bidsPlaced: 0,
           lotsWon: 0,
-          lotsPaid: 0,
           lotsDefaulted: 0,
           totalSpent: '0.00',
-          avgWinningPrice: null,
-          maxWinningPrice: null,
         },
       ]);
 
-      // Filter by bidderType=DEALER & accountStatus=DEFAULTED
+      // Filter by bidderType=DEALER
       const dealerRes = await request(app)
-        .get(
-          '/api/reports/detailed/bidder-activity?bidderType=DEALER&accountStatus=DEFAULTED',
-        )
+        .get('/api/reports/detailed/bidder-activity?bidderType=DEALER')
         .set('Cookie', adminAuth.cookie);
 
       expect(dealerRes.status).toBe(200);
@@ -733,27 +664,15 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
   });
 
   describe('GET /api/reports/detailed/seller-performance', () => {
-    it('aggregates seller sessions, listings, approvals, revenue, and release passes cleanly with date and status filters', async () => {
+    it('aggregates seller sessions, paid listings, revenue, and release passes cleanly with date filters and sorting', async () => {
       const admin = await createAdmin();
       const adminAuth = await createAuth(admin.userId);
 
-      const seller1 = await createSeller({
-        fname: 'Heba',
-        lname: 'Fawzy',
-        department: 'Alexandria Customs',
-        employeeCode: 'EMP-101',
-        accountStatus: 'ACTIVE',
-      });
-      const seller2 = await createSeller({
-        fname: 'Amr',
-        lname: 'Samir',
-        department: 'Cairo Fleet',
-        employeeCode: 'EMP-202',
-        accountStatus: 'SUSPENDED',
-      });
+      const seller1 = await createSeller({ fname: 'Heba', lname: 'Fawzy' });
+      const seller2 = await createSeller({ fname: 'Amr', lname: 'Samir' });
       const bidder = await createBidder();
 
-      // Seller 1 Session A (Jan): 2 listings (1 PAID with release pass = 250.50, 1 REJECTED)
+      // Seller 1 Session A (Jan): 1 PAID listing with release pass (250.50) + 1 REJECTED listing
       const s1Jan = await createSession({
         sellerId: seller1.userId,
         sessionStatus: 'CLOSED',
@@ -817,7 +736,7 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         approvalDate: '2026-03-16T10:00:00Z',
       });
 
-      // All-time check: Seller 1 has 2 sessions, 3 listings, 2 approved, 1 rejected, 2 paid, 350.75 revenue, 1 pass
+      // All-time check: Seller 1 has 2 sessions, 2 paid listings, 350.75 revenue, 1 pass
       // Seller 2 has 0 across the board
       const allRes = await request(app)
         .get('/api/reports/detailed/seller-performance')
@@ -828,13 +747,7 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         {
           sellerId: seller1.userId,
           sellerName: 'Heba Fawzy',
-          department: 'Alexandria Customs',
-          employeeCode: 'EMP-101',
-          accountStatus: 'ACTIVE',
           sessionsCreated: 2,
-          listingsManaged: 3,
-          approvedWinners: 2,
-          rejectedWinners: 1,
           paidListings: 2,
           realizedRevenue: '350.75',
           releasePassesIssued: 1,
@@ -842,13 +755,7 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         {
           sellerId: seller2.userId,
           sellerName: 'Amr Samir',
-          department: 'Cairo Fleet',
-          employeeCode: 'EMP-202',
-          accountStatus: 'SUSPENDED',
           sessionsCreated: 0,
-          listingsManaged: 0,
-          approvedWinners: 0,
-          rejectedWinners: 0,
           paidListings: 0,
           realizedRevenue: '0.00',
           releasePassesIssued: 0,
@@ -864,26 +771,23 @@ describe('Detailed statistical reports (/api/reports/detailed/*)', () => {
         .set('Cookie', adminAuth.cookie);
 
       expect(marchRes.status).toBe(200);
-      expect(marchRes.body.data).toHaveLength(2);
-      expect(marchRes.body.data[0]).toMatchObject({
-        sellerId: seller1.userId,
-        sessionsCreated: 1,
-        listingsManaged: 1,
-        approvedWinners: 1,
-        rejectedWinners: 0,
-        paidListings: 1,
-        realizedRevenue: '100.25',
-        releasePassesIssued: 0,
-      });
-
-      // Filter by accountStatus=ACTIVE excludes suspended Seller 2
-      const activeOnlyRes = await request(app)
-        .get('/api/reports/detailed/seller-performance?accountStatus=ACTIVE')
-        .set('Cookie', adminAuth.cookie);
-
-      expect(activeOnlyRes.status).toBe(200);
-      expect(activeOnlyRes.body.data.map((r) => r.sellerId)).toEqual([
-        seller1.userId,
+      expect(marchRes.body.data).toEqual([
+        {
+          sellerId: seller1.userId,
+          sellerName: 'Heba Fawzy',
+          sessionsCreated: 1,
+          paidListings: 1,
+          realizedRevenue: '100.25',
+          releasePassesIssued: 0,
+        },
+        {
+          sellerId: seller2.userId,
+          sellerName: 'Amr Samir',
+          sessionsCreated: 0,
+          paidListings: 0,
+          realizedRevenue: '0.00',
+          releasePassesIssued: 0,
+        },
       ]);
 
       // Sort by sellerName asc: Amr Samir -> Heba Fawzy

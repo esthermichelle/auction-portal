@@ -411,40 +411,30 @@ const SORT_DIRECTIONS = Object.freeze({
 
 const SESSIONS_PERFORMANCE_SORT_COLUMNS = Object.freeze({
   startTime: 's.start_time',
-  endTime: 's.end_time',
   participantCount: 'participant_count',
-  listingCount: 'listing_count',
   paidListingCount: 'paid_listing_count',
   realizedRevenue: 'realized_revenue',
-  avgWinningPrice: 'avg_winning_price',
 });
 
 const INVENTORY_BY_STORAGE_SITE_SORT_COLUMNS = Object.freeze({
   yardName: 'ss.yard_name',
   totalLots: 'total_lots',
   availableLots: 'available_lots',
-  listedLots: 'listed_lots',
   soldLots: 'sold_lots',
-  carItemCount: 'car_item_count',
-  scrapItemCount: 'scrap_item_count',
   totalScrapWeight: 'total_scrap_weight',
 });
 
 const BIDDER_ACTIVITY_SORT_COLUMNS = Object.freeze({
   displayName: 'display_name',
-  sessionsJoined: 'sessions_joined',
   bidsPlaced: 'bids_placed',
   lotsWon: 'lots_won',
-  lotsPaid: 'lots_paid',
   lotsDefaulted: 'lots_defaulted',
   totalSpent: 'total_spent',
-  maxWinningPrice: 'max_winning_price',
 });
 
 const SELLER_PERFORMANCE_SORT_COLUMNS = Object.freeze({
   sellerName: 'seller_name',
   sessionsCreated: 'sessions_created',
-  listingsManaged: 'listings_managed',
   paidListings: 'paid_listings',
   realizedRevenue: 'realized_revenue',
   releasePassesIssued: 'release_passes_issued',
@@ -492,7 +482,6 @@ export async function findSessionsPerformanceReport(
   const { whereSql, params } = buildWhereClause([
     ['s.session_status = ?', filters.sessionStatus],
     ['s.session_type = ?', filters.sessionType],
-    ['s.seller_id = ?', filters.sellerId],
     ['s.start_time >= ?::timestamptz', filters.from],
     ['s.start_time <= ?::timestamptz', filters.to],
   ]);
@@ -523,34 +512,20 @@ export async function findSessionsPerformanceReport(
        s.session_type,
        s.session_status,
        s.start_time,
-       s.end_time,
-       s.deposit_amount,
-       s.seller_id,
-       (sel.fname || ' ' || sel.lname) AS seller_name,
        (
          SELECT COUNT(*)::int
          FROM participates_in pi
          WHERE pi.session_id = s.session_id
        ) AS participant_count,
-       COUNT(al.listing_id)::int AS listing_count,
        COUNT(al.listing_id) FILTER (WHERE al.listing_status = 'PAID')::int AS paid_listing_count,
-       COUNT(al.listing_id) FILTER (WHERE al.listing_status = 'UNSOLD')::int AS unsold_listing_count,
-       COUNT(al.listing_id) FILTER (WHERE al.listing_status = 'DEFAULTED')::int AS defaulted_listing_count,
        ROUND(
          COALESCE(SUM(al.winning_price) FILTER (WHERE al.listing_status = 'PAID'), 0),
          2
-       ) AS realized_revenue,
-       MIN(al.winning_price) FILTER (WHERE al.listing_status = 'PAID') AS min_winning_price,
-       ROUND(
-         AVG(al.winning_price) FILTER (WHERE al.listing_status = 'PAID'),
-         2
-       ) AS avg_winning_price,
-       MAX(al.winning_price) FILTER (WHERE al.listing_status = 'PAID') AS max_winning_price
+       ) AS realized_revenue
      FROM auction_session s
-     JOIN seller sel ON sel.user_id = s.seller_id
      LEFT JOIN auction_listing al ON al.session_id = s.session_id
      ${whereSql}
-     GROUP BY s.session_id, sel.user_id
+     GROUP BY s.session_id
      ORDER BY ${orderBySql}, s.session_id DESC
      LIMIT ${limitParam} OFFSET ${offsetParam}`,
     [...params, limit, offset],
@@ -563,19 +538,9 @@ export async function findSessionsPerformanceReport(
       sessionType: row.session_type,
       sessionStatus: row.session_status,
       startTime: row.start_time,
-      endTime: row.end_time,
-      depositAmount: row.deposit_amount,
-      sellerId: row.seller_id,
-      sellerName: row.seller_name,
       participantCount: row.participant_count,
-      listingCount: row.listing_count,
       paidListingCount: row.paid_listing_count,
-      unsoldListingCount: row.unsold_listing_count,
-      defaultedListingCount: row.defaulted_listing_count,
       realizedRevenue: row.realized_revenue,
-      minWinningPrice: row.min_winning_price,
-      avgWinningPrice: row.avg_winning_price,
-      maxWinningPrice: row.max_winning_price,
     })),
   };
 }
@@ -609,22 +574,13 @@ export async function findInventoryByStorageSiteReport(
        ss.location,
        COUNT(DISTINCT l.lot_id)::int AS total_lots,
        COUNT(DISTINCT l.lot_id) FILTER (WHERE l.lot_status = 'AVAILABLE')::int AS available_lots,
-       COUNT(DISTINCT l.lot_id) FILTER (WHERE l.lot_status = 'LISTED')::int AS listed_lots,
        COUNT(DISTINCT l.lot_id) FILTER (WHERE l.lot_status = 'SOLD')::int AS sold_lots,
-       COUNT(c.item_id)::int AS car_item_count,
-       COUNT(sc.item_id)::int AS scrap_item_count,
-       ROUND(COALESCE(SUM(sc.estimated_weight), 0), 2) AS total_scrap_weight,
-       MIN(sc.estimated_weight) AS min_scrap_weight,
-       ROUND(AVG(sc.estimated_weight), 2) AS avg_scrap_weight,
-       MAX(sc.estimated_weight) AS max_scrap_weight
+       ROUND(COALESCE(SUM(sc.estimated_weight), 0), 2) AS total_scrap_weight
      FROM storage_site ss
      LEFT JOIN item i ON i.yard_id = ss.yard_id
      LEFT JOIN lot l
        ON l.lot_id = i.lot_id
       AND ($1::text IS NULL OR l.lot_type = $1)
-     LEFT JOIN car c
-       ON c.item_id = i.item_id
-      AND l.lot_id IS NOT NULL
      LEFT JOIN scrap sc
        ON sc.item_id = i.item_id
       AND l.lot_id IS NOT NULL
@@ -642,20 +598,14 @@ export async function findInventoryByStorageSiteReport(
       location: row.location,
       totalLots: row.total_lots,
       availableLots: row.available_lots,
-      listedLots: row.listed_lots,
       soldLots: row.sold_lots,
-      carItemCount: row.car_item_count,
-      scrapItemCount: row.scrap_item_count,
       totalScrapWeight: row.total_scrap_weight,
-      minScrapWeight: row.min_scrap_weight,
-      avgScrapWeight: row.avg_scrap_weight,
-      maxScrapWeight: row.max_scrap_weight,
     })),
   };
 }
 
-// Counts sessions_joined and bids_placed in one-line subqueries so joining
-// participates_in or bid never duplicates won auction_listing rows.
+// Counts bids_placed in a one-line subquery so joining bid never duplicates
+// won auction_listing rows and inflates total_spent.
 export async function findBidderActivityReport(
   filters,
   { sortBy, sortOrder, limit, offset },
@@ -663,14 +613,11 @@ export async function findBidderActivityReport(
 ) {
   const { whereSql, params } = buildWhereClause([
     ['b.bidder_type = ?', filters.bidderType],
-    ['b.verification_status = ?', filters.verificationStatus],
-    ['u.account_status = ?', filters.accountStatus],
   ]);
 
   const countRes = await client.query(
     `SELECT COUNT(*)::int AS total_items
      FROM bidder b
-     JOIN users u ON u.user_id = b.user_id
      ${whereSql}`,
     params,
   );
@@ -690,45 +637,30 @@ export async function findBidderActivityReport(
 
   const { rows } = await client.query(
     `SELECT
-       u.user_id AS bidder_id,
+       b.user_id AS bidder_id,
        CASE
          WHEN b.bidder_type = 'INDIVIDUAL' THEN ib.fname || ' ' || ib.lname
          ELSE db.company_name
        END AS display_name,
-       u.email,
        b.bidder_type,
-       b.verification_status,
-       u.account_status,
-       (
-         SELECT COUNT(*)::int
-         FROM participates_in pi
-         WHERE pi.bidder_id = b.user_id
-       ) AS sessions_joined,
        (
          SELECT COUNT(*)::int
          FROM bid bd
          WHERE bd.bidder_id = b.user_id
        ) AS bids_placed,
        COUNT(al.listing_id)::int AS lots_won,
-       COUNT(al.listing_id) FILTER (WHERE al.listing_status = 'PAID')::int AS lots_paid,
        COUNT(al.listing_id) FILTER (WHERE al.listing_status = 'DEFAULTED')::int AS lots_defaulted,
        ROUND(
          COALESCE(SUM(al.winning_price) FILTER (WHERE al.listing_status = 'PAID'), 0),
          2
-       ) AS total_spent,
-       ROUND(
-         AVG(al.winning_price) FILTER (WHERE al.listing_status = 'PAID'),
-         2
-       ) AS avg_winning_price,
-       MAX(al.winning_price) FILTER (WHERE al.listing_status = 'PAID') AS max_winning_price
+       ) AS total_spent
      FROM bidder b
-     JOIN users u ON u.user_id = b.user_id
      LEFT JOIN individual_bidder ib ON ib.user_id = b.user_id
      LEFT JOIN dealer_bidder db ON db.user_id = b.user_id
      LEFT JOIN auction_listing al ON al.winner_bidder_id = b.user_id
      ${whereSql}
-     GROUP BY u.user_id, b.user_id, ib.user_id, db.user_id
-     ORDER BY ${orderBySql}, u.user_id ASC
+     GROUP BY b.user_id, ib.user_id, db.user_id
+     ORDER BY ${orderBySql}, b.user_id ASC
      LIMIT ${limitParam} OFFSET ${offsetParam}`,
     [...params, limit, offset],
   );
@@ -738,18 +670,11 @@ export async function findBidderActivityReport(
     items: rows.map((row) => ({
       bidderId: row.bidder_id,
       displayName: row.display_name,
-      email: row.email,
       bidderType: row.bidder_type,
-      verificationStatus: row.verification_status,
-      accountStatus: row.account_status,
-      sessionsJoined: row.sessions_joined,
       bidsPlaced: row.bids_placed,
       lotsWon: row.lots_won,
-      lotsPaid: row.lots_paid,
       lotsDefaulted: row.lots_defaulted,
       totalSpent: row.total_spent,
-      avgWinningPrice: row.avg_winning_price,
-      maxWinningPrice: row.max_winning_price,
     })),
   };
 }
@@ -758,16 +683,12 @@ export async function findBidderActivityReport(
 // is a pure 1->N->N->0/1 chain, so one flat GROUP BY has zero fan-out.
 // Date bounds stay on the LEFT JOIN so sellers with 0 sessions in range stay visible.
 export async function findSellerPerformanceReport(
-  { accountStatus = null, from = null, to = null } = {},
+  { from = null, to = null } = {},
   { sortBy, sortOrder, limit, offset },
   client = pool,
 ) {
   const countRes = await client.query(
-    `SELECT COUNT(*)::int AS total_items
-     FROM seller sel
-     JOIN users u ON u.user_id = sel.user_id
-     WHERE ($1::text IS NULL OR u.account_status = $1)`,
-    [accountStatus],
+    'SELECT COUNT(*)::int AS total_items FROM seller',
   );
   const totalItems = countRes.rows[0].total_items;
 
@@ -783,15 +704,9 @@ export async function findSellerPerformanceReport(
 
   const { rows } = await client.query(
     `SELECT
-       u.user_id AS seller_id,
+       sel.user_id AS seller_id,
        (sel.fname || ' ' || sel.lname) AS seller_name,
-       sel.department,
-       sel.employee_code,
-       u.account_status,
        COUNT(DISTINCT s.session_id)::int AS sessions_created,
-       COUNT(al.listing_id)::int AS listings_managed,
-       COUNT(al.listing_id) FILTER (WHERE al.approval_status = 'APPROVED')::int AS approved_winners,
-       COUNT(al.listing_id) FILTER (WHERE al.approval_status = 'REJECTED')::int AS rejected_winners,
        COUNT(al.listing_id) FILTER (WHERE al.listing_status = 'PAID')::int AS paid_listings,
        ROUND(
          COALESCE(SUM(al.winning_price) FILTER (WHERE al.listing_status = 'PAID'), 0),
@@ -799,18 +714,16 @@ export async function findSellerPerformanceReport(
        ) AS realized_revenue,
        COUNT(rp.release_pass_id)::int AS release_passes_issued
      FROM seller sel
-     JOIN users u ON u.user_id = sel.user_id
      LEFT JOIN auction_session s
        ON s.seller_id = sel.user_id
-      AND ($2::timestamptz IS NULL OR s.start_time >= $2)
-      AND ($3::timestamptz IS NULL OR s.start_time <= $3)
+      AND ($1::timestamptz IS NULL OR s.start_time >= $1)
+      AND ($2::timestamptz IS NULL OR s.start_time <= $2)
      LEFT JOIN auction_listing al ON al.session_id = s.session_id
      LEFT JOIN release_pass rp ON rp.listing_id = al.listing_id
-     WHERE ($1::text IS NULL OR u.account_status = $1)
-     GROUP BY u.user_id, sel.user_id
-     ORDER BY ${orderBySql}, u.user_id ASC
-     LIMIT $4 OFFSET $5::bigint`,
-    [accountStatus, from, to, limit, offset],
+     GROUP BY sel.user_id
+     ORDER BY ${orderBySql}, sel.user_id ASC
+     LIMIT $3 OFFSET $4::bigint`,
+    [from, to, limit, offset],
   );
 
   return {
@@ -818,13 +731,7 @@ export async function findSellerPerformanceReport(
     items: rows.map((row) => ({
       sellerId: row.seller_id,
       sellerName: row.seller_name,
-      department: row.department,
-      employeeCode: row.employee_code,
-      accountStatus: row.account_status,
       sessionsCreated: row.sessions_created,
-      listingsManaged: row.listings_managed,
-      approvedWinners: row.approved_winners,
-      rejectedWinners: row.rejected_winners,
       paidListings: row.paid_listings,
       realizedRevenue: row.realized_revenue,
       releasePassesIssued: row.release_passes_issued,

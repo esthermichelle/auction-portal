@@ -87,7 +87,6 @@ describe('reports.schema', () => {
           limit: '10',
           sessionStatus: 'CLOSED',
           sessionType: 'SINGLE_VEHICLES',
-          sellerId: '5',
           from: '2026-01-01T00:00:00Z',
           to: '2026-12-31T23:59:59Z',
           sortBy: 'realizedRevenue',
@@ -98,7 +97,6 @@ describe('reports.schema', () => {
         limit: 10,
         sessionStatus: 'CLOSED',
         sessionType: 'SINGLE_VEHICLES',
-        sellerId: '5',
         from: '2026-01-01T00:00:00Z',
         to: '2026-12-31T23:59:59Z',
         sortBy: 'realizedRevenue',
@@ -169,7 +167,7 @@ describe('reports.schema', () => {
   });
 
   describe('bidderActivityQuerySchema', () => {
-    it('applies defaults and accepts valid bidder filters and sorting', () => {
+    it('applies defaults and accepts valid bidderType and sorting', () => {
       expect(bidderActivityQuerySchema.parse({})).toEqual({
         page: 1,
         limit: 20,
@@ -180,8 +178,6 @@ describe('reports.schema', () => {
       expect(
         bidderActivityQuerySchema.parse({
           bidderType: 'DEALER',
-          verificationStatus: 'VERIFIED',
-          accountStatus: 'DEFAULTED',
           sortBy: 'bidsPlaced',
           sortOrder: 'asc',
         }),
@@ -189,8 +185,6 @@ describe('reports.schema', () => {
         page: 1,
         limit: 20,
         bidderType: 'DEALER',
-        verificationStatus: 'VERIFIED',
-        accountStatus: 'DEFAULTED',
         sortBy: 'bidsPlaced',
         sortOrder: 'asc',
       });
@@ -211,7 +205,7 @@ describe('reports.schema', () => {
   });
 
   describe('sellerPerformanceQuerySchema', () => {
-    it('applies defaults and accepts accountStatus, date range, and sorting', () => {
+    it('applies defaults and accepts date range and sorting', () => {
       expect(sellerPerformanceQuerySchema.parse({})).toEqual({
         page: 1,
         limit: 20,
@@ -221,7 +215,6 @@ describe('reports.schema', () => {
 
       expect(
         sellerPerformanceQuerySchema.parse({
-          accountStatus: 'ACTIVE',
           from: '2026-01-01T00:00:00Z',
           to: '2026-03-31T23:59:59Z',
           sortBy: 'releasePassesIssued',
@@ -230,7 +223,6 @@ describe('reports.schema', () => {
       ).toEqual({
         page: 1,
         limit: 20,
-        accountStatus: 'ACTIVE',
         from: '2026-01-01T00:00:00Z',
         to: '2026-03-31T23:59:59Z',
         sortBy: 'releasePassesIssued',

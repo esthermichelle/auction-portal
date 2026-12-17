@@ -150,13 +150,12 @@ export async function getSellerPerformanceReport({
   limit = DEFAULT_LIMIT,
   sortBy = 'realizedRevenue',
   sortOrder = 'desc',
-  accountStatus = null,
   from = null,
   to = null,
 } = {}) {
   const { items, totalItems } =
     await reportsRepository.findSellerPerformanceReport(
-      { accountStatus, from, to },
+      { from, to },
       {
         sortBy,
         sortOrder,
