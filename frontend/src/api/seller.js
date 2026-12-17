@@ -105,6 +105,27 @@ export function validateLotForm(values) {
   });
   return errors;
 }
+export function validateItemForm(values, isScrap) {
+  const errors = {};
+  if (!String(values.description || '').trim()) errors.description = 'Description is required.';
+  if (values.photoUrl && !/^https:\/\/\S+$/i.test(String(values.photoUrl).trim())) {
+    errors.photoUrl = 'Photo URL must be a valid https:// URL.';
+  }
+  if (isScrap) {
+    if (!String(values.materialType || '').trim()) errors.materialType = 'Material type is required.';
+    const weight = String(values.estimatedWeight ?? '').trim();
+    if (!WEIGHT.test(weight) || !/[1-9]/.test(weight)) {
+      errors.estimatedWeight = 'Estimated weight must be positive with at most 2 decimals.';
+    }
+  } else {
+    if (!String(values.chassisNumber || '').trim()) errors.chassisNumber = 'Chassis number is required.';
+    const engine = String(values.engineCc ?? '').trim();
+    if (engine && (!Number.isInteger(Number(engine)) || Number(engine) <= 0)) {
+      errors.engineCc = 'Engine CC must be a positive integer.';
+    }
+  }
+  return errors;
+}
 export function validateSessionForm(values) {
   const errors = {};
   if (!SESSION_TYPES.includes(values.sessionType)) errors.sessionType = 'Select a valid session type.';
