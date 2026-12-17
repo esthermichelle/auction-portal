@@ -350,7 +350,7 @@ export function AdminDashboardPage() {
           setLastResult(result);
           return result.processedCount
             ? `Processed ${result.processedCount} overdue default(s); ${result.defaultedBidderIds.length} bidder(s) defaulted.`
-            : "Nothing to process � no overdue defaults found.";
+            : "Nothing to process — no overdue defaults found.";
         } finally {
           setProcessing(false);
         }
@@ -403,25 +403,25 @@ export function AdminDashboardPage() {
   const kpis = [
     {
       label: "Live sessions",
-      value: sessionsError ? "�" : liveSessionCount,
+      value: sessionsError ? "—" : liveSessionCount,
       description: `${sessions.length} total managed`,
       isWarning: false,
     },
     {
       label: "Escalated approvals",
-      value: escalationsError ? "�" : pendingEscalationCount,
+      value: escalationsError ? "—" : pendingEscalationCount,
       description: "awaiting admin decision",
       isWarning: pendingEscalationCount > 0,
     },
     {
       label: "Overdue defaults",
-      value: defaultsError ? "�" : defaults.length,
+      value: defaultsError ? "—" : defaults.length,
       description: "ready to process",
       isWarning: defaults.length > 0,
     },
     {
       label: "Pending verifications",
-      value: usersError ? "�" : pendingVerificationCount,
+      value: usersError ? "—" : pendingVerificationCount,
       description: "bidder reviews",
       isWarning: false,
     },

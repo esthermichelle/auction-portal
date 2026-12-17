@@ -75,7 +75,7 @@ describe("AdminDashboardPage", () => {
 
       if (attempt === 0) {
         expect(
-          await screen.findByText(/Process Defaults complete � 2 processed/),
+          await screen.findByText(/Process Defaults complete — 2 processed/),
         ).toBeTruthy();
       } else {
         await waitFor(() => {
