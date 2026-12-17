@@ -6,9 +6,13 @@ import {
   fetchMyDeposits,
   fetchMyWins,
   fetchMyReleasePasses,
+  fetchMyParticipations,
   minimumNextBid,
+  normalizeParticipation,
   normalizeSession,
+  parseTaxCardExpiryUtc,
   placeBid,
+  sessionAcceptsRegistrations,
   registerForSession,
   sessionDisplayStatus,
   validateBidAmount,
@@ -44,8 +48,16 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+function futureDateOnly(days = 365) {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+}
+function pastDateOnly(days = 365) {
+  return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+}
 
 describe('evaluateBidderEligibility', () => {
   it('fails when there is no user', () => {
@@ -111,10 +123,35 @@ describe('evaluateBidderEligibility', () => {
 
   it('passes for a dealer with a valid tax card', () => {
     const result = evaluateBidderEligibility(
-      userWith({ bidderType: 'DEALER', taxCardExpiryDate: '2030-01-01' }),
+      userWith({ bidderType: 'DEALER', taxCardExpiryDate: futureDateOnly() }),
     );
     expect(result.eligible).toBe(true);
     expect(result.checks.find((c) => c.key === 'taxCard').passed).toBe(true);
+  });
+
+  it.each([
+    ['future date-only', futureDateOnly(), true],
+    ['expired date-only', pastDateOnly(), false],
+    ['future ISO timestamp', new Date(Date.now() + 86400000).toISOString(), true],
+    ['expired ISO timestamp', new Date(Date.now() - 86400000).toISOString(), false],
+    ['invalid date', 'not-a-date', false],
+    ['impossible date 2030-02-30', '2030-02-30', false],
+    ['missing expiry', undefined, false],
+    ['empty expiry', '', false],
+  ])('dealer tax card: %s -> passed=%s', (_label, expiry, expected) => {
+    const result = evaluateBidderEligibility(
+      userWith({ bidderType: 'DEALER', taxCardExpiryDate: expiry }),
+    );
+    expect(result.checks.find((c) => c.key === 'taxCard').passed).toBe(expected);
+  });
+
+  it('parses date-only expiry at end-of-day UTC and rejects impossible dates', () => {
+    const parsed = parseTaxCardExpiryUtc(futureDateOnly(10));
+    expect(parsed.getUTCHours()).toBe(23);
+    expect(parseTaxCardExpiryUtc('2030-02-30')).toBeNull();
+    expect(parseTaxCardExpiryUtc('2026-13-01')).toBeNull();
+    expect(parseTaxCardExpiryUtc(null)).toBeNull();
+    expect(parseTaxCardExpiryUtc(12345)).toBeNull();
   });
 
   it('fails when the session restricts bidder types', () => {
@@ -157,6 +194,50 @@ describe('session status mapping and bid validation', () => {
     expect(
       minimumNextBid({ startingPrice: 1200000, minBidIncrement: 50000, highestBid: 0 }),
     ).toBe(1200000);
+  });
+
+  it.each([
+    [{ startingPrice: 480000, minBidIncrement: 10000, highestBid: 540000 }, 550000],
+    [{ startingPrice: 620000, minBidIncrement: 15000, highestBid: 665000 }, 680000],
+    [{ startingPrice: 620000, minBidIncrement: 15000, highestBid: 0 }, 620000],
+    [{ starting_price: '480000', min_bid_increment: '10000', highest_bid: '540000' }, 550000],
+    [{ startingPrice: '620000', minBidIncrement: '15000', highestBid: null }, 620000],
+    [{ startingPrice: 100, minBidIncrement: 0, highestBid: 200 }, 201],
+    [{ startingPrice: 1000, minBidIncrement: 100, highestBid: 500 }, 1000],
+  ])('minimumNextBid(%o) = %s', (listing, expected) => {
+    expect(minimumNextBid(listing)).toBe(expected);
+  });
+
+  it.each([
+    ['DRAFT', false],
+    ['PENDING_APPROVAL', false],
+    ['SCHEDULED', true],
+    ['LIVE', true],
+    ['CLOSED', false],
+    ['CANCELLED', false],
+    ['SUSPENDED', false],
+    ['SOMETHING_UNKNOWN', false],
+    ['OPEN', true],
+    ['UPCOMING', true],
+  ])('raw status %s joinable=%s (eligibility by raw status)', (raw, expected) => {
+    const result = evaluateBidderEligibility(verifiedBidder, {
+      status: sessionDisplayStatus(raw),
+      statusRaw: raw,
+      allowedBidderTypes: ['INDIVIDUAL'],
+    });
+    expect(result.checks.find((c) => c.key === 'sessionStatus').passed).toBe(expected);
+    expect(sessionAcceptsRegistrations(raw)).toBe(
+      ['SCHEDULED', 'LIVE', 'OPEN', 'UPCOMING'].includes(raw),
+    );
+  });
+
+  it('raw DRAFT displaying as UPCOMING is still ineligible', () => {
+    expect(sessionDisplayStatus('DRAFT')).toBe('UPCOMING');
+    const session = normalizeSession({ sessionId: 9, sessionStatus: 'DRAFT', depositAmount: 0, listings: [] });
+    expect(session.status).toBe('UPCOMING');
+    expect(session.statusRaw).toBe('DRAFT');
+    const result = evaluateBidderEligibility(verifiedBidder, session);
+    expect(result.checks.find((c) => c.key === 'sessionStatus').passed).toBe(false);
   });
 
   it('rejects a bid below the minimum', () => {
@@ -323,6 +404,39 @@ describe('live API adapter (mock disabled)', () => {
     const call = fetchMock.mock.calls[0];
     expect(String(call[0])).toContain('/api/sessions/SES-1/register');
     expect(call[1].method).toBe('POST');
+  });
+
+  it('normalizes real participations shape and merges it into sessions', async () => {
+    const participation = normalizeParticipation({
+      registration: { bidderId: 7, sessionId: 1, registerDate: '2026-12-01', refundStatus: 'HELD' },
+      payment: null,
+      session: { sessionId: 1, sessionStatus: 'LIVE' },
+    });
+    expect(participation).toMatchObject({ sessionId: '1', refundStatus: 'HELD', depositStatus: 'HELD' });
+
+    const rawSession = { sessionId: 1, sessionStatus: 'LIVE', depositAmount: 5000, listings: [] };
+    const rawSession2 = { sessionId: 2, sessionStatus: 'LIVE', depositAmount: 5000, listings: [] };
+    const fetchMock = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/api/users/me/participations')) {
+        return jsonResponse({
+          items: [{
+            registration: { bidderId: 7, sessionId: 1, refundStatus: 'HELD' },
+            payment: null,
+            session: { sessionId: 1, sessionStatus: 'LIVE' },
+          }],
+          pagination: { page: 1, limit: 100, totalItems: 1 },
+        });
+      }
+      return jsonResponse({ data: [rawSession, rawSession2] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const sessions = await fetchAuctionSessions();
+    expect(sessions.find((s) => s.sessionId === '1').registered).toBe(true);
+    expect(sessions.find((s) => s.sessionId === '1').depositStatus).toBe('HELD');
+    expect(sessions.find((s) => s.sessionId === '2').registered).toBe(false);
+    const parts = await fetchMyParticipations();
+    expect(parts).toHaveLength(1);
   });
 
   it('places bids through POST /api/listings/:listingId/bids', async () => {

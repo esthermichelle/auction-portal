@@ -58,27 +58,49 @@ function notImplemented(endpoint) {
 // ---------------------------------------------------------------------------
 
 const JOINABLE_STATUSES = new Set(['OPEN', 'UPCOMING', 'SCHEDULED', 'LIVE']);
+const NON_JOINABLE_RAW_STATUSES = new Set([
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'SUSPENDED',
+  'CLOSED',
+  'CANCELLED',
+]);
 
 export function sessionDisplayStatus(status) {
   const value = String(status || '').toUpperCase();
   // Presentation mappings: LIVE -> OPEN, SCHEDULED -> UPCOMING.
   if (value === 'LIVE') return 'OPEN';
   if (value === 'SCHEDULED') return 'UPCOMING';
-  if (JOINABLE_STATUSES.has(value)) return value;
+  if (value === 'OPEN' || value === 'UPCOMING') return value;
   if (value === 'CLOSED' || value === 'CANCELLED' || value === 'SUSPENDED') {
     return 'CLOSED';
   }
-  // DRAFT and PENDING_APPROVAL are not open for bidding yet.
+  // DRAFT, PENDING_APPROVAL and unknown statuses display as UPCOMING but
+  // remain non-joinable (eligibility uses the raw status, fail-closed).
   return 'UPCOMING';
 }
 
 export function sessionAcceptsRegistrations(status) {
   const value = String(status || '').toUpperCase();
-  return (
-    value === 'SCHEDULED' ||
-    value === 'LIVE' ||
-    value === 'OPEN'
-  );
+  return ['SCHEDULED', 'LIVE', 'OPEN', 'UPCOMING'].includes(value);
+}
+
+export function parseTaxCardExpiryUtc(raw) {
+  if (!raw || typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [year, month, day] = trimmed.split('-').map(Number);
+    const parsed = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
+    const valid =
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day;
+    return valid ? parsed : null;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 // ---------------------------------------------------------------------------
@@ -141,18 +163,18 @@ export function evaluateBidderEligibility(user, session) {
 
   if (String(user.bidderType || '').toUpperCase() === 'DEALER') {
     const expiryRaw = user.taxCardExpiryDate;
-    const expiryDate = expiryRaw ? new Date(`${expiryRaw}T23:59:59`) : null;
+    const expiryDate = parseTaxCardExpiryUtc(expiryRaw);
     const taxValid = Boolean(
-      expiryDate &&
-      !Number.isNaN(expiryDate.getTime()) &&
-      expiryDate > new Date(),
+      expiryDate && expiryDate.getTime() > Date.now(),
     );
     checks.push({
       key: 'taxCard',
       passed: taxValid,
       reason: taxValid
         ? `Dealer tax card valid through ${expiryRaw}.`
-        : `Dealer tax card expired${expiryRaw ? ` on ${expiryRaw}` : ''}.`,
+        : expiryDate
+          ? `Dealer tax card expired on ${expiryRaw}.`
+          : 'Dealer tax card expiry date is missing or invalid.',
     });
   }
 
@@ -169,7 +191,13 @@ export function evaluateBidderEligibility(user, session) {
     });
   }
 
-  const sessionJoinable = !session || JOINABLE_STATUSES.has(String(session.status || '').toUpperCase());
+  const rawStatus = String(
+    session?.statusRaw ?? session?.status ?? '',
+  ).toUpperCase();
+  const sessionJoinable =
+    !session ||
+    (!NON_JOINABLE_RAW_STATUSES.has(rawStatus) &&
+      sessionAcceptsRegistrations(rawStatus));
   if (session) {
     checks.push({
       key: 'sessionStatus',
@@ -241,7 +269,7 @@ export function normalizeSession(raw) {
 
   return {
     sessionId: toId(raw.sessionId ?? raw.session_id),
-    title: raw.title ? String(raw.title) : `Auction session ${toId(raw.sessionId)}`,
+    title: raw.title ? String(raw.title) : `Auction session ${toId(raw.sessionId ?? raw.session_id)}`,
     authority: raw.authority ? String(raw.authority) : '—',
     location: raw.location ? String(raw.location) : '—',
     status: sessionDisplayStatus(status),
@@ -279,23 +307,23 @@ export function sessionsMatchFilters(sessions, filters = {}) {
 // Minimum valid next bid for a listing, based on starting price and the
 // minimum bid increment. Never relies on HTML attributes.
 export function minimumNextBid(listing) {
-  const startingPrice = toNumber(listing?.startingPrice ?? listing?.starting_price, 0);
-  const increment = toNumber(listing?.minBidIncrement ?? listing?.min_bid_increment, 0);
-  const current = toNumber(listing?.highestBid ?? listing?.highest_bid, 0);
-  const base = Math.max(startingPrice, current);
-  let min = base;
-  if (current > 0) {
-    // A next bid must be strictly greater than the current highest bid.
-    min = Math.max(min, current + 1);
+  const startingPrice = toNumber(
+    listing?.startingPrice ?? listing?.starting_price,
+    0,
+  );
+  const increment = toNumber(
+    listing?.minBidIncrement ?? listing?.min_bid_increment,
+    0,
+  );
+  const current = toNumber(
+    listing?.highestBid ?? listing?.highest_bid,
+    0,
+  );
+  if (current <= 0) {
+    return startingPrice;
   }
-  if (increment > 0) {
-    // Keep the bid on an increment boundary.
-    min = Math.ceil(min / increment) * increment;
-    if (current > 0 && min <= current) {
-      min = Math.ceil((current + 1) / increment) * increment;
-    }
-  }
-  return min;
+  const step = increment > 0 ? increment : 1;
+  return Math.max(startingPrice, current + step);
 }
 
 export function validateBidAmount(listing, amount) {
@@ -330,6 +358,53 @@ async function loadMockApi() {
   return mod.mockBidderApi;
 }
 
+// Normalizes one row from GET /api/users/me/participations, whose real
+// shape is { registration: { bidderId, sessionId, registerDate, refundStatus },
+// payment, session: { sessionId, ... } } inside { items, pagination }.
+export function normalizeParticipation(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const registration = raw.registration ?? raw;
+  const sessionId = toId(
+    registration.sessionId ??
+      registration.session_id ??
+      raw.sessionId ??
+      raw.session_id ??
+      raw.session?.sessionId ??
+      raw.session?.session_id,
+  );
+  if (!sessionId) return null;
+  const refundStatus =
+    registration.refundStatus ?? registration.refund_status ?? raw.refundStatus ?? null;
+  return {
+    sessionId,
+    status: 'REGISTERED',
+    userId: registration.bidderId ?? registration.userId ?? raw.userId ?? null,
+    refundStatus: refundStatus ? String(refundStatus) : null,
+    depositStatus: refundStatus ? String(refundStatus) : null,
+  };
+}
+
+export async function fetchMyParticipations() {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    if (typeof mock.fetchMyParticipations === 'function') {
+      return mock.fetchMyParticipations();
+    }
+    return [];
+  }
+  // Real backend: GET /api/users/me/participations?page&limit returns
+  // { items: [...], pagination } (participations.routes.js/service.js).
+  const body = await apiRequest('/api/users/me/participations?page=1&limit=100');
+  const rawList = Array.isArray(body?.items)
+    ? body.items
+    : Array.isArray(body?.data)
+      ? body.data
+      : Array.isArray(body)
+        ? body
+        : [];
+  return rawList.map(normalizeParticipation).filter(Boolean);
+}
+
 export async function fetchAuctionSessions(filters = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
@@ -338,7 +413,8 @@ export async function fetchAuctionSessions(filters = {}) {
 
   // The live backend exposes GET /api/sessions (paginated). Status filtering
   // is applied on the normalized data because the route has no status
-  // query parameter.
+  // query parameter. NOTE: only the first page of sessions is fetched; the
+  // backend pagination envelope is not fully traversed by this adapter.
   const params = new URLSearchParams();
   if (filters.search?.trim()) {
     params.set('search', filters.search.trim());
@@ -351,6 +427,27 @@ export async function fetchAuctionSessions(filters = {}) {
       ? body
       : [];
   const sessions = rawList.map(normalizeSession).filter(Boolean);
+  // Merge the bidder's own participations (registration + refund status)
+  // in one request instead of per-session participation calls. A failure
+  // here must not suppress the session list itself.
+  try {
+    const participations = await fetchMyParticipations();
+    if (Array.isArray(participations) && participations.length) {
+      const bySession = new Map(
+        participations.filter(Boolean).map((p) => [String(p.sessionId), p]),
+      );
+      for (const session of sessions) {
+        const participation = bySession.get(String(session.sessionId));
+        if (participation) {
+          session.registered = true;
+          session.depositStatus =
+            participation.refundStatus ?? participation.depositStatus ?? session.depositStatus;
+        }
+      }
+    }
+  } catch {
+    // Registration state is best-effort enrichment of the session list.
+  }
   return sessionsMatchFilters(sessions, filters);
 }
 
