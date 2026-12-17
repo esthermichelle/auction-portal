@@ -86,7 +86,7 @@ export function SellerDashboardPage() {
     <div className="seller-search"><label htmlFor="seller-search">Search lots and sessions</label><input id="seller-search" type="search" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Lot, yard, chassis, session…" /></div>
     <div className="seller-tabs" role="tablist" aria-label="Seller management" aria-orientation="horizontal">{tabs.map((tab, index) => <button key={tab.id} ref={(el) => { tabRefs.current[tab.id] = el; }} id={`seller-tab-${tab.id}`} role="tab" aria-selected={activeTab === tab.id} aria-controls={`seller-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => setActiveTab(tab.id)} onKeyDown={(e) => onTabKeyDown(e, index)}>{tab.label}</button>)}</div>
     {error && <p role="alert" className="seller-error">{error} <button className="btn btn--outline btn--sm" onClick={() => reload()}>Retry</button></p>}
-    {passError && <p role="alert" className="seller-error">{passError} <button className="btn btn--outline btn--sm" onClick={() => reload()}>Retry</button></p>}
+    {passError && activeTab !== 'passes' && <p role="alert" className="seller-error">{passError} <button className="btn btn--outline btn--sm" onClick={() => reload()}>Retry</button></p>}
     {loading && <p className="seller-loading" role="status">Loading seller records…</p>}
     <div id={`seller-panel-${activeTab}`} role="tabpanel" aria-labelledby={`seller-tab-${activeTab}`} tabIndex="0" className="seller-panel">
       {activeTab === 'lots' && <SellerLotsTab lots={lots} sessions={sessions} search={debouncedSearch} onReload={reload} />}

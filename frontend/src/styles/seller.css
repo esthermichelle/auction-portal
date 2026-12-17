@@ -53,7 +53,7 @@
 .seller-assign-panel h3 { flex-basis: 100%; margin: 0; }
 .seller-assign-panel label { display: flex; flex-direction: column; gap: 8px; }
 .seller-item-fields { margin-block: 16px; padding: 16px; border: 1px solid var(--seller-border); border-radius: 10px; }
-.seller-item-fields label,.modal-card label { display: flex; flex-direction: column; gap: 8px; margin-block: 12px; }
+.seller-item-fields label,.seller-dashboard .modal-card label { display: flex; flex-direction: column; gap: 8px; margin-block: 12px; }
 .seller-verify-form { margin-top: 32px; }
 .seller-verify-result { margin-top: 16px; padding: 16px; color: #24543a; background: #edf5ef; border: 1px solid #c6ddca; border-radius: 8px; }
 .seller-pass { background: #fff; border-top: 4px solid var(--seller-navy); }
@@ -61,9 +61,9 @@
 .seller-pass .detail-grid { position: relative; z-index: 1; margin-top: 20px; }
 .seller-pass .detail-grid > div { padding: 12px; background: #faf9f6; border: 1px solid #e5e0d7; border-radius: 6px; }
 .seller-pass dd { font-variant-numeric: tabular-nums; }
-.data-table th { color: #475364; font-size: .8rem; font-weight: 500; }
-.data-table td { font-variant-numeric: tabular-nums; }
-.data-table tbody tr:hover { background: #f8f6f1; }
+.seller-dashboard .data-table th { color: #475364; font-size: .8rem; font-weight: 500; }
+.seller-dashboard .data-table td { font-variant-numeric: tabular-nums; }
+.seller-dashboard .data-table tbody tr:hover { background: #f8f6f1; }
 
 @media (max-width: 800px) {
   .app-main:has(> .seller-dashboard) { padding: 16px; }

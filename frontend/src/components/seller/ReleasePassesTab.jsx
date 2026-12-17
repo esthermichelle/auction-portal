@@ -51,7 +51,7 @@ export function ReleasePassesTab({ sessions = [], lots = [], passByListing: prov
   return (
     <section className="seller-tab-content" aria-label="Release passes">
       <h2>Paid lots awaiting release pass</h2>
-      {(passError || error) && <p role="alert" className="seller-error">{passError || error}</p>}
+      {(passError || error) && <p role="alert" className="seller-error">{passError || error} <button className="btn btn--outline btn--sm" onClick={() => onReload()}>Retry</button></p>}
       {pending.length ? (
         <div className="table-wrap"><table className="data-table">
           <thead><tr><th>Listing</th><th>Lot</th><th>Winning price</th><th>Winner</th><th>Action</th></tr></thead>
