@@ -774,3 +774,136 @@
     font-size: 1.7rem;
   }
 }
+
+/* --- Register page — shared Login split-screen design ---
+   Scoped to .login-page__* and reusing the Login tokens above. */
+
+.login-page__register-link a:visited {
+  color: var(--login-ink);
+}
+
+.login-page__field input:focus-visible {
+  outline: 2px solid var(--login-gold-dark);
+  outline-offset: 2px;
+}
+
+.login-page__form-wrap--register {
+  max-width: 480px;
+}
+
+.login-page__form--register {
+  gap: 16px;
+}
+
+.login-page__form--register .login-page__intro {
+  margin: -8px 0 4px;
+}
+
+/* Individual / Dealer segmented selector (tabs). */
+
+.login-page__tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.login-page__tab {
+  appearance: none;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--login-border-strong);
+  border-radius: 10px;
+  background: var(--login-raised);
+  color: var(--login-ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--login-ease),
+    border-color 150ms var(--login-ease),
+    color 150ms var(--login-ease);
+}
+
+.login-page__tab:hover:not(:disabled):not(.is-active) {
+  background: var(--login-surface);
+  border-color: var(--login-ink);
+}
+
+.login-page__tab.is-active {
+  background: var(--login-ink);
+  border-color: var(--login-ink);
+  color: #ffffff;
+}
+
+.login-page__tab:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.login-page__tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Paired fields share one row; the id row weights toward the national ID. */
+
+.login-page__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.login-page__row--id {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+
+.login-page__field input[aria-invalid='true'],
+.login-page__field input[aria-invalid='true']:focus {
+  border-color: #a11b22;
+}
+
+.login-page__hint {
+  margin: -2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--login-text-muted);
+}
+
+.login-page__field-error {
+  margin: -2px 0 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #a11b22;
+}
+
+/* Disabled inputs read as disabled, not merely inactive. */
+.login-page__field input:disabled {
+  background: var(--login-paper);
+  color: var(--login-text-secondary);
+  cursor: not-allowed;
+}
+
+@media (min-width: 769px) {
+  .login-page--register .login-page__brand {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100dvh;
+  }
+}
+
+@media (max-width: 768px) {
+  .login-page__form-wrap--register {
+    max-width: 480px;
+  }
+}
+
+@media (max-width: 520px) {
+  .login-page__row,
+  .login-page__row--id {
+    grid-template-columns: 1fr;
+  }
+}
