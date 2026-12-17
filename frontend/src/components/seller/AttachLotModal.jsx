@@ -2,10 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { attachLotToSession, fetchSellerLots, isLotCompatibleWithSession, updateDraftListing, validateListingPricing } from '../../api/seller.js';
 import { ModalFrame } from '../ModalFrame.jsx';
 
-export function AttachLotModal({ open, onClose, onSaved, session, listing = null }) {
+export function AttachLotModal({ open, onClose, onSaved, session, listing = null, initialLotId = '' }) {
   const [lots, setLots] = useState([]); const [lotId, setLotId] = useState(''); const [form, setForm] = useState({ startingPrice: '', minBidIncrement: '' });
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!open) return; fetchSellerLots({ lotStatus: 'AVAILABLE' }).then(setLots).catch((e) => setError(e.message)); setLotId(''); setForm({ startingPrice: listing?.startingPrice ?? '', minBidIncrement: listing?.minBidIncrement ?? '' }); setError(''); }, [open, listing]);
+  useEffect(() => {
+    if (!open) return undefined;
+    let active = true;
+    setLotId(initialLotId || '');
+    setForm({ startingPrice: listing?.startingPrice != null ? String(listing.startingPrice) : '', minBidIncrement: listing?.minBidIncrement != null ? String(listing.minBidIncrement) : '' });
+    setError('');
+    if (!listing) {
+      fetchSellerLots({ lotStatus: 'AVAILABLE' })
+        .then((rows) => { if (active) setLots(rows); })
+        .catch((err) => { if (active) setError(err.message); });
+    }
+    return () => { active = false; };
+  }, [open, listing, initialLotId]);
   const compatible = useMemo(() => lots.filter((l) => isLotCompatibleWithSession(l.lotType, session?.sessionType)), [lots, session]);
   const submit = async (e) => { e.preventDefault(); const errors = validateListingPricing(form, session?.depositAmount); if (Object.keys(errors).length) { setError(Object.values(errors)[0]); return; } setBusy(true); setError(''); try { if (listing) await updateDraftListing(session.sessionId, listing.listingId, form); else await attachLotToSession(session.sessionId, { lotId, ...form }); onSaved?.(); onClose(); } catch (err) { setError(err.message); } finally { setBusy(false); } };
   return <ModalFrame open={open} onClose={onClose} labelledBy="attach-lot-title"><form onSubmit={submit}><h2 id="attach-lot-title">{listing ? 'Edit listing pricing' : 'Assign / re-list a lot'}</h2>
