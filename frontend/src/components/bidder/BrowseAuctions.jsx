@@ -1,9 +1,9 @@
 import { formatDate } from '../../utils/format.js';
 
-function statusBadgeClass(status) {
-  if (status === 'OPEN') return 'badge badge--open';
-  if (status === 'UPCOMING') return 'badge badge--upcoming';
-  return 'badge badge--closed';
+function statusIndicatorClass(status) {
+  if (status === 'OPEN') return 'status-indicator status-indicator--open';
+  if (status === 'UPCOMING') return 'status-indicator status-indicator--upcoming';
+  return 'status-indicator';
 }
 
 export function BrowseAuctions({
@@ -25,7 +25,7 @@ export function BrowseAuctions({
         <input
           className="filter-input"
           type="search"
-          placeholder="Search sessions by title, authority or location…"
+          placeholder="Search sessions"
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
           aria-label="Search sessions"
@@ -72,11 +72,11 @@ export function BrowseAuctions({
                   </p>
                   <div className="session-card__meta">
                     <span>{formatDate(session.endsAt)}</span>
-                    <span className={statusBadgeClass(session.status)}>{session.status}</span>
+                    <span className={statusIndicatorClass(session.status)}>{session.status}</span>
                     {registered ? (
-                      <span className="badge badge--deposit-held">Registered</span>
+                      <span className="status-indicator status-indicator--registered">Registered</span>
                     ) : (
-                      <span className="badge badge--neutral">Not registered</span>
+                      <span className="status-indicator">Not registered</span>
                     )}
                   </div>
                 </div>
@@ -104,24 +104,32 @@ export function BrowseAuctions({
                     <h4 className="lot-card__title">{listing.title}</h4>
                     <p className="lot-card__condition">{listing.condition}</p>
                     <dl className="lot-pricing">
-                      <dt>Starting price</dt>
-                      <dd>
-                        {Number(listing.startingPrice || 0).toLocaleString('en-US')}
-                      </dd>
-                      <dt>Min increment</dt>
-                      <dd>
-                        {Number(listing.minBidIncrement || 0).toLocaleString('en-US')}
-                      </dd>
-                      <dt>Current highest bid</dt>
-                      <dd>
-                        {Number(listing.highestBid || 0).toLocaleString('en-US')}
-                      </dd>
-                      <dt>Bid count</dt>
-                      <dd>{listing.bidCount ?? 0}</dd>
+                      <div className="lot-pricing__item lot-pricing__item--lead">
+                        <dt>Current highest bid</dt>
+                        <dd>
+                          {Number(listing.highestBid || 0).toLocaleString('en-US')}
+                        </dd>
+                      </div>
+                      <div className="lot-pricing__item">
+                        <dt>Starting price</dt>
+                        <dd>
+                          {Number(listing.startingPrice || 0).toLocaleString('en-US')}
+                        </dd>
+                      </div>
+                      <div className="lot-pricing__item">
+                        <dt>Min increment</dt>
+                        <dd>
+                          {Number(listing.minBidIncrement || 0).toLocaleString('en-US')}
+                        </dd>
+                      </div>
+                      <div className="lot-pricing__item">
+                        <dt>Bid count</dt>
+                        <dd>{listing.bidCount ?? 0}</dd>
+                      </div>
                     </dl>
                     <div className="lot-card__footer">
                       {listing.isUserHighest ? (
-                        <span className="badge badge--open">You are leading</span>
+                        <span className="status-indicator status-indicator--open">You are leading</span>
                       ) : (
                         <span className="lot-bids-meta">
                           Highest bidder: {listing.highestBidderLabel || '—'}
@@ -140,7 +148,7 @@ export function BrowseAuctions({
                 ))}
               </div>
 
-              <div style={{ marginTop: '1rem' }}>
+              <div className="session-register-row">
                 {!registered ? (
                   <button
                     type="button"

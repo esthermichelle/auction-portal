@@ -24,7 +24,7 @@ export function RegistrationModal({
       <h2 id="registration-modal-title">Register for session</h2>
       <p className="table-sub">{session.title}</p>
 
-      <dl className="release-pass__details">
+      <dl className="detail-grid">
         <div>
           <dt>Required refundable deposit</dt>
           <dd>{depositLabel}</dd>
@@ -43,7 +43,13 @@ export function RegistrationModal({
               key={check.key}
               className={check.passed ? 'is-pass' : 'is-fail'}
             >
-              {check.passed ? '✓' : '✗'} {check.reason}
+              <span className="eligibility-check" aria-hidden="true">
+                {check.passed ? '✓' : '✗'}
+              </span>
+              <span className="visually-hidden">
+                {check.passed ? 'Passed: ' : 'Failed: '}
+              </span>
+              {check.reason}
             </li>
           ))}
         </ul>
@@ -63,15 +69,7 @@ export function RegistrationModal({
         </p>
       ) : null}
 
-      <div>
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={!evaluation?.eligible || submitting}
-          onClick={onConfirm}
-        >
-          {submitting ? 'Registering…' : 'Confirm Registration'}
-        </button>
+      <div className="modal-actions">
         <button
           type="button"
           className="btn btn--outline"
@@ -79,6 +77,14 @@ export function RegistrationModal({
           disabled={submitting}
         >
           Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={!evaluation?.eligible || submitting}
+          onClick={onConfirm}
+        >
+          {submitting ? 'Registering…' : 'Confirm Registration'}
         </button>
       </div>
     </ModalFrame>

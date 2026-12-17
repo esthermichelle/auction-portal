@@ -51,7 +51,7 @@ export function BidModal({
       <h2 id="bid-modal-title">Place bid</h2>
       <p className="table-sub">{listing.title}</p>
 
-      <dl className="release-pass__details">
+      <dl className="detail-grid">
         <div>
           <dt>Current highest bid</dt>
           <dd>{formatAmount(currentHighest)}</dd>
@@ -118,9 +118,15 @@ export function BidModal({
             {error}
           </p>
         ) : null}
-        <button type="submit" disabled={submitting}>
-          {submitting ? 'Placing bid…' : 'Submit bid'}
-        </button>
+        <div className="modal-actions">
+          <button
+            type="submit"
+            className="btn btn--primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Placing bid…' : 'Submit bid'}
+          </button>
+        </div>
       </form>
     </ModalFrame>
   );

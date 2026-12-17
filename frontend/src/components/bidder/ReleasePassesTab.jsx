@@ -37,7 +37,7 @@ export function ReleasePassesTab({ passes, loading, error }) {
               {pass.status}
             </span>
           </header>
-          <dl className="release-pass__details">
+          <dl className="detail-grid">
             <div>
               <dt>Pass number</dt>
               <dd>{pass.passNumber}</dd>

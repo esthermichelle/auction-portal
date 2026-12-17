@@ -22,7 +22,6 @@ import { WinsPaymentsTab } from '../components/bidder/WinsPaymentsTab.jsx';
 import { ReleasePassesTab } from '../components/bidder/ReleasePassesTab.jsx';
 import { DepositsTab } from '../components/bidder/DepositsTab.jsx';
 import { formatMoney } from '../utils/format.js';
-import { EgyptFlagStripe } from '../components/PortalBrand.jsx';
 
 const TABS = [
   { id: 'browse', label: 'Browse Auctions' },
@@ -313,12 +312,19 @@ export function BidderDashboardPage() {
   function handleTabKeyDown(event) {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
     event.preventDefault();
+    // In RTL the arrow direction that moves "next" is reversed.
+    const rtl = document.documentElement.dir === 'rtl';
+    const forward =
+      rtl ? event.key === 'ArrowLeft' : event.key === 'ArrowRight';
     const index = TABS.findIndex((tab) => tab.id === activeTab);
-    const next =
-      event.key === 'ArrowRight'
-        ? (index + 1) % TABS.length
-        : (index - 1 + TABS.length) % TABS.length;
+    const next = forward
+      ? (index + 1) % TABS.length
+      : (index - 1 + TABS.length) % TABS.length;
     setActiveTab(TABS[next].id);
+    // Roving tabindex: the newly selected tab receives focus.
+    requestAnimationFrame(() => {
+      document.getElementById(`tab-${TABS[next].id}`)?.focus();
+    });
   }
 
   return (
@@ -333,16 +339,14 @@ export function BidderDashboardPage() {
         </div>
       ) : null}
 
-      <EgyptFlagStripe />
-
       <section className="bidder-hero">
-        <span className="bidder-hero__eyebrow">Bidder workspace</span>
-        <h1 className="bidder-hero__title">Bidder Dashboard</h1>
-        <p className="bidder-hero__subtitle">
-          Browse auction sessions and listings, register for sessions,
-          place bids, and track wins, payments, release passes and
-          deposits.
-        </p>
+        <div>
+          <h1 className="bidder-hero__title">Bidder Dashboard</h1>
+          <p className="bidder-hero__subtitle">
+            Your auction sessions, deposits, wins and release passes
+            for government asset sales
+          </p>
+        </div>
         <div className="bidder-kpi-grid">
           <div className="bidder-kpi">
             <span className="bidder-kpi__label">Account eligibility</span>
@@ -353,22 +357,36 @@ export function BidderDashboardPage() {
             >
               {userEligible ? 'Eligible' : 'Blocked'}
             </span>
+            <span className="bidder-kpi__meta">
+              {userEligible ? 'All checks below pass' : 'One or more checks fail below'}
+            </span>
           </div>
           <div className="bidder-kpi">
             <span className="bidder-kpi__label">Deposits held</span>
             <span className="bidder-kpi__value">
-              {heldDeposits.length} · {formatMoney(depositsHeldTotal)}
+              {formatMoney(depositsHeldTotal)}
+            </span>
+            <span className="bidder-kpi__meta">
+              {heldDeposits.length} held
             </span>
           </div>
           <div className="bidder-kpi">
             <span className="bidder-kpi__label">Payments due</span>
-            <span className="bidder-kpi__value is-warn">
-              {paymentsDue.length} · {formatMoney(paymentsDueTotal)}
+            <span
+              className={`bidder-kpi__value ${
+                paymentsDue.length ? 'is-warn' : ''
+              }`}
+            >
+              {formatMoney(paymentsDueTotal)}
+            </span>
+            <span className="bidder-kpi__meta">
+              {paymentsDue.length} unpaid
             </span>
           </div>
           <div className="bidder-kpi">
             <span className="bidder-kpi__label">Release passes</span>
             <span className="bidder-kpi__value">{passes.length}</span>
+            <span className="bidder-kpi__meta">issued to this account</span>
           </div>
         </div>
       </section>
@@ -378,7 +396,7 @@ export function BidderDashboardPage() {
         aria-label="Eligibility checks"
       >
         <div className="eligibility-panel__header">
-          <h2 style={{ margin: 0 }}>Eligibility checks</h2>
+          <h2>Eligibility checks</h2>
           <span>
             {userEligible
               ? 'You meet the requirements for this account.'
@@ -391,7 +409,13 @@ export function BidderDashboardPage() {
               key={check.key}
               className={check.passed ? 'is-pass' : 'is-fail'}
             >
-              {check.passed ? '✓' : '✗'} {check.reason}
+              <span className="eligibility-check" aria-hidden="true">
+                {check.passed ? '✓' : '✗'}
+              </span>
+              <span className="visually-hidden">
+                {check.passed ? 'Passed: ' : 'Failed: '}
+              </span>
+              {check.reason}
             </li>
           ))}
         </ul>
@@ -411,6 +435,7 @@ export function BidderDashboardPage() {
             id={`tab-${tab.id}`}
             aria-selected={activeTab === tab.id}
             aria-controls={`tabpanel-${tab.id}`}
+            tabIndex={activeTab === tab.id ? 0 : -1}
             className={`bidder-tab ${activeTab === tab.id ? 'is-active' : ''}`}
             onClick={() => setActiveTab(tab.id)}
           >

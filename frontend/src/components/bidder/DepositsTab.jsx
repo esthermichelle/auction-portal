@@ -11,6 +11,13 @@ function statusLabel(status) {
   return STATUS_LABELS[status] || String(status || '—');
 }
 
+function statusBadgeClass(status) {
+  if (status === 'ELIGIBLE') return 'badge badge--deposit-applied';
+  if (status === 'HELD') return 'badge badge--deposit-held';
+  if (status === 'FORFEITED') return 'badge badge--deposit-forfeited';
+  return 'badge badge--deposit-refunded';
+}
+
 export function DepositsTab({ deposits, loading, error }) {
   if (loading) {
     return <div className="empty-card bidder-loading">Loading deposits…</div>;
@@ -52,7 +59,7 @@ export function DepositsTab({ deposits, loading, error }) {
               <th>Deposit ID</th>
               <th>Session</th>
               <th>Reference</th>
-              <th>Amount</th>
+              <th className="num">Amount</th>
               <th>Status</th>
               <th>Last updated</th>
             </tr>
@@ -64,7 +71,11 @@ export function DepositsTab({ deposits, loading, error }) {
                 <td>{deposit.sessionId}</td>
                 <td>{deposit.reference}</td>
                 <td className="num">{formatMoney(deposit.amount)}</td>
-                <td>{statusLabel(deposit.status)}</td>
+                <td>
+                  <span className={statusBadgeClass(deposit.status)}>
+                    {statusLabel(deposit.status)}
+                  </span>
+                </td>
                 <td>{formatDate(deposit.lastUpdated)}</td>
               </tr>
             ))}

@@ -31,7 +31,7 @@ export function PayModal({
       labelledBy="pay-modal-title"
     >
       <h2 id="pay-modal-title">Pay for win</h2>
-      <dl className="release-pass__details">
+      <dl className="detail-grid">
         <div>
           <dt>Winning amount</dt>
           <dd>{formatMoney(win.winningBid)}</dd>
@@ -66,17 +66,23 @@ export function PayModal({
             {error}
           </p>
         ) : null}
-        <button type="submit" disabled={submitting}>
-          {submitting ? 'Processing payment…' : 'Confirm payment'}
-        </button>
-        <button
-          type="button"
-          className="btn btn--outline"
-          onClick={onClose}
-          disabled={submitting}
-        >
-          Cancel
-        </button>
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="btn btn--outline"
+            onClick={onClose}
+            disabled={submitting}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="btn btn--gold"
+            disabled={submitting}
+          >
+            {submitting ? 'Processing payment…' : 'Confirm payment'}
+          </button>
+        </div>
       </form>
     </ModalFrame>
   );

@@ -36,7 +36,7 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
                 {win.paymentStatus === 'PAID' ? 'Paid' : 'Awaiting payment'}
               </span>
             </header>
-            <dl className="release-pass__details">
+            <dl className="detail-grid">
               <div>
                 <dt>Winning bid</dt>
                 <dd>{formatMoney(win.winningBid)}</dd>
