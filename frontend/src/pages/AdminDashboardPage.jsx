@@ -1,19 +1,570 @@
-import React,{useCallback,useEffect,useState}from'react';
-import{getErrorMessage}from'../api/client.js';
-import{ADMIN_DEMO_BANNER,adminApproveWin,adminRejectWin,approveSession,cancelSession,closeSession,extendSession,fetchAdminUsers,fetchAuditLogs,fetchEscalatedApprovals,fetchManagedSessions,fetchUserById,isAdminMockMode,previewOverdueDefaults,processOverdueDefaults,resumeSession,returnSession,suspendSession,updateBidderVerification,updateUserAccountStatus}from'../api/admin.js';
-import{ConfirmActionModal}from'../components/admin/ConfirmActionModal.jsx';import{SessionsTab}from'../components/admin/SessionsTab.jsx';import{EscalationsTab}from'../components/admin/EscalationsTab.jsx';import{DefaultsTab}from'../components/admin/DefaultsTab.jsx';import{UsersVerificationTab}from'../components/admin/UsersVerificationTab.jsx';import{AuditLogsTab}from'../components/admin/AuditLogsTab.jsx';import'../styles/admin.css';
-const TABS=[['sessions','Sessions & Closing'],['escalations','Escalated Approvals'],['defaults','Overdue Defaults'],['users','Users & Verification'],['audit','Audit Logs']];
-export function AdminDashboardPage(){const[tab,setTab]=useState('sessions'),[tick,setTick]=useState(0),[banner,setBanner]=useState(''),[spec,setSpec]=useState(null),[busy,setBusy]=useState(false),[actionError,setActionError]=useState('');const[sessions,setSessions]=useState([]),[sessionsLoading,setSL]=useState(true),[sessionsError,setSE]=useState('');const[escalations,setEsc]=useState([]),[escLoading,setEL]=useState(true),[escError,setEE]=useState('');const[defaults,setDefaults]=useState([]),[defLoading,setDL]=useState(true),[defError,setDE]=useState(''),[last,setLast]=useState(null),[processing,setProcessing]=useState(false);const[users,setUsers]=useState([]),[usersLoading,setUL]=useState(true),[usersError,setUE]=useState('');const[filters,setFilters]=useState({}),[page,setPage]=useState(1),[logs,setLogs]=useState([]),[pagination,setPagination]=useState(null),[auditLoading,setAL]=useState(true),[auditError,setAE]=useState('');const refresh=useCallback(()=>setTick(n=>n+1),[]);
-useEffect(()=>{let c=new AbortController();setSL(true);fetchManagedSessions({page:1,limit:50,signal:c.signal}).then(x=>{setSessions(x.data);setSE('')}).catch(e=>{if(!c.signal.aborted){setSessions([]);setSE(getErrorMessage(e,'Could not load sessions.'))}}).finally(()=>!c.signal.aborted&&setSL(false));return()=>c.abort()},[tick]);
-useEffect(()=>{let on=true;setEL(true);fetchEscalatedApprovals().then(x=>{if(on){setEsc(x);setEE('')}}).catch(e=>{if(on){setEsc([]);setEE(getErrorMessage(e,'Could not load escalated approvals.'))}}).finally(()=>on&&setEL(false));return()=>{on=false}},[tick]);
-useEffect(()=>{let on=true;setDL(true);previewOverdueDefaults().then(x=>{if(on){setDefaults(x);setDE('')}}).catch(e=>{if(on){setDefaults([]);setDE(getErrorMessage(e,'Could not load overdue defaults preview.'))}}).finally(()=>on&&setDL(false));return()=>{on=false}},[tick]);
-useEffect(()=>{let c=new AbortController();setUL(true);fetchAdminUsers({}, {signal:c.signal}).then(x=>{setUsers(x);setUE('')}).catch(e=>{if(!c.signal.aborted){setUsers([]);setUE(getErrorMessage(e,'User directory endpoint unavailable.'))}}).finally(()=>!c.signal.aborted&&setUL(false));return()=>c.abort()},[tick]);
-useEffect(()=>{let c=new AbortController();setAL(true);fetchAuditLogs({...filters,page,limit:20},{signal:c.signal}).then(x=>{setLogs(x.data);setPagination(x.pagination);setAE('')}).catch(e=>{if(!c.signal.aborted){setLogs([]);setPagination(null);setAE(getErrorMessage(e,'Could not load audit logs.'))}}).finally(()=>!c.signal.aborted&&setAL(false));return()=>c.abort()},[filters,page,tick]);
-function confirm(s){setActionError('');setSpec({...s,nonce:Date.now()});}function cancel(){if(!busy){setSpec(null);setActionError('')}}async function run(payload){if(!spec)return;setBusy(true);setActionError('');try{const msg=await spec.execute(payload);setSpec(null);setBanner(msg);refresh()}catch(e){setActionError(getErrorMessage(e,'Operation failed.'))}finally{setBusy(false)}}
-function sessionAction(a,s){const i=s.sessionId;const configs={CLOSE_SESSION:{title:`Close session #${i}?`,description:`Closing "${s.title}" ends bidding immediately and moves active listings to settlement review.`,confirmLabel:'Close session',tone:'danger',showReason:true,execute:async({reason})=>{await closeSession(i,reason);return`Session #${i} closed successfully.`}},APPROVE_SESSION:{title:`Approve session #${i}?`,confirmLabel:'Approve session',tone:'primary',execute:async()=>{await approveSession(i);return`Session #${i} approved and scheduled.`}},RETURN_SESSION:{title:`Return session #${i} to draft?`,confirmLabel:'Return to draft',requireReason:true,execute:async({reason})=>{await returnSession(i,reason);return`Session #${i} returned to DRAFT.`}},SUSPEND_SESSION:{title:`Suspend live session #${i}?`,confirmLabel:'Suspend session',requireReason:true,execute:async({reason})=>{await suspendSession(i,reason);return`Session #${i} suspended.`}},RESUME_SESSION:{title:`Resume session #${i}?`,confirmLabel:'Resume session',showReason:true,showEndTime:true,execute:async p=>{await resumeSession(i,p);return`Session #${i} resumed and is now LIVE.`}},EXTEND_SESSION:{title:`Extend session #${i}?`,confirmLabel:'Extend session',tone:'gold',requireReason:true,showEndTime:true,endTimeRequired:true,execute:async p=>{await extendSession(i,p);return`Session #${i} end time extended.`}},CANCEL_SESSION:{title:`Cancel session #${i}?`,confirmLabel:'Cancel session',requireReason:true,execute:async({reason})=>{await cancelSession(i,reason);return`Session #${i} cancelled.`}}};confirm(configs[a]);}
-function win(item,approved){confirm({title:`${approved?'Approve':'Reject'} win for listing #${item.listingId}?`,confirmLabel:approved?'Approve win':'Reject win',tone:approved?'gold':'danger',requireReason:!approved,showReason:approved,execute:async({reason})=>{if(approved)await adminApproveWin(item.listingId,reason);else await adminRejectWin(item.listingId,reason);return`Listing #${item.listingId} win ${approved?'approved':'rejected'} on behalf of seller.`}})}
-function process(){confirm({title:'Process overdue defaults now?',description:defaults.length?`This will process ${defaults.length} overdue installment(s), forfeit deposits, and mark defaulting bidders as DEFAULTED.`:'No overdue installments are currently previewed. Running this will confirm there is nothing to process.',confirmLabel:'Process Defaults',execute:async()=>{setProcessing(true);try{const r=await processOverdueDefaults();setLast(r);return r.processedCount?`Processed ${r.processedCount} overdue default(s); ${r.defaultedBidderIds.length} bidder(s) defaulted.`:'Nothing to process — no overdue defaults found.'}finally{setProcessing(false)}}})}
-function verification(u,status){const reject=status==='REJECTED';confirm({title:`${reject?'Reject verification for':'Verify bidder'} #${u.userId}?`,confirmLabel:reject?'Reject verification':'Approve verification',tone:reject?'danger':'primary',requireReason:reject,showReason:!reject,execute:async({reason})=>{await updateBidderVerification(u.userId,{verificationStatus:status,reason});return`Bidder #${u.userId} verification updated to ${status}.`}})}function statusChange(u,status){confirm({title:`Set user #${u.userId} to ${status}?`,confirmLabel:`Set ${status}`,requireReason:true,execute:async({reason})=>{await updateUserAccountStatus(u.userId,{accountStatus:status,reason});return`User #${u.userId} status changed to ${status}.`}})}
-const live=sessions.filter(x=>x.status==='LIVE').length,pending=escalations.filter(x=>x.approvalStatus==='PENDING').length,verifications=users.filter(x=>x.userRole==='BIDDER'&&x.verificationStatus==='PENDING').length;
-return <div className="bidder-dashboard admin-dashboard">{isAdminMockMode()&&<div className="alert alert--info demo-mode-banner" role="status">{ADMIN_DEMO_BANNER}</div>}<section className="bidder-hero"><div><h1 className="bidder-hero__title">Admin Dashboard</h1><p className="bidder-hero__subtitle">Auction closing, escalated winner approvals, overdue defaults, account governance and audit logs</p></div><div className="bidder-kpi-grid">{[['Live sessions',sessionsError?'—':live,`${sessions.length} total managed`],['Escalated approvals',escError?'—':pending,'awaiting admin decision'],['Overdue defaults',defError?'—':defaults.length,'ready to process'],['Pending verifications',usersError?'—':verifications,'bidder reviews']].map(x=><div className="bidder-kpi" key={x[0]}><span className="bidder-kpi__label">{x[0]}</span><span className="bidder-kpi__value">{x[1]}</span><span className="bidder-kpi__meta">{x[2]}</span></div>)}</div></section>{banner&&<div className="alert alert--success admin-operation-banner" role="status"><span>{banner}</span><button className="btn btn--outline btn--sm" onClick={()=>setBanner('')}>Dismiss</button></div>}<nav className="bidder-tabs" role="tablist" aria-label="Admin dashboard sections">{TABS.map(([id,label])=><button key={id} type="button" role="tab" id={`admin-tab-${id}`} aria-selected={tab===id} className={`bidder-tab ${tab===id?'is-active':''}`} onClick={()=>setTab(id)}>{label}</button>)}</nav><div role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>{tab==='sessions'&&<SessionsTab sessions={sessions} loading={sessionsLoading} error={sessionsError} onActionRequest={sessionAction}/>}{tab==='escalations'&&<EscalationsTab escalations={escalations} loading={escLoading} error={escError} onApproveWin={x=>win(x,true)} onRejectWin={x=>win(x,false)}/>}{tab==='defaults'&&<DefaultsTab preview={defaults} loading={defLoading} error={defError} lastResult={last} processing={processing} onRefreshPreview={refresh} onRequestProcess={process}/>}{tab==='users'&&<UsersVerificationTab users={users} listLoading={usersLoading} listError={usersError} refreshTick={tick} onLookupUser={fetchUserById} onVerificationDecision={verification} onStatusChange={statusChange}/>}{tab==='audit'&&<AuditLogsTab logs={logs} pagination={pagination} loading={auditLoading} error={auditError} onApplyFilters={f=>{setPage(1);setFilters(f)}} onPageChange={setPage}/>}</div><ConfirmActionModal key={spec?.nonce} open={Boolean(spec)} title={spec?.title} description={spec?.description} confirmLabel={spec?.confirmLabel??'Confirm'} tone={spec?.tone??'danger'} requireReason={Boolean(spec?.requireReason)} showReason={Boolean(spec?.showReason)} showEndTime={Boolean(spec?.showEndTime)} endTimeRequired={Boolean(spec?.endTimeRequired)} submitting={busy} error={actionError} onCancel={cancel} onConfirm={run}/></div>}
+import React, { useCallback, useEffect, useState } from "react";
+import { getErrorMessage } from "../api/client.js";
+import {
+  ADMIN_DEMO_BANNER,
+  adminApproveWin,
+  adminRejectWin,
+  approveSession,
+  cancelSession,
+  closeSession,
+  extendSession,
+  fetchAdminUsers,
+  fetchAuditLogs,
+  fetchEscalatedApprovals,
+  fetchManagedSessions,
+  fetchUserById,
+  isAdminMockMode,
+  previewOverdueDefaults,
+  processOverdueDefaults,
+  resumeSession,
+  returnSession,
+  suspendSession,
+  updateBidderVerification,
+  updateUserAccountStatus,
+} from "../api/admin.js";
+import { ConfirmActionModal } from "../components/admin/ConfirmActionModal.jsx";
+import { SessionsTab } from "../components/admin/SessionsTab.jsx";
+import { EscalationsTab } from "../components/admin/EscalationsTab.jsx";
+import { DefaultsTab } from "../components/admin/DefaultsTab.jsx";
+import { UsersVerificationTab } from "../components/admin/UsersVerificationTab.jsx";
+import { AuditLogsTab } from "../components/admin/AuditLogsTab.jsx";
+import "../styles/admin.css";
+
+const TABS = [
+  ["sessions", "Sessions & Closing"],
+  ["escalations", "Escalated Approvals"],
+  ["defaults", "Overdue Defaults"],
+  ["users", "Users & Verification"],
+  ["audit", "Audit Logs"],
+];
+
+export function AdminDashboardPage() {
+  const [tab, setTab] = useState("sessions");
+  const [tick, setTick] = useState(0);
+  const [banner, setBanner] = useState("");
+  const [spec, setSpec] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+
+  const [sessions, setSessions] = useState([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [sessionsError, setSessionsError] = useState("");
+
+  const [escalations, setEscalations] = useState([]);
+  const [escalationsLoading, setEscalationsLoading] = useState(true);
+  const [escalationsError, setEscalationsError] = useState("");
+
+  const [defaults, setDefaults] = useState([]);
+  const [defaultsLoading, setDefaultsLoading] = useState(true);
+  const [defaultsError, setDefaultsError] = useState("");
+  const [lastResult, setLastResult] = useState(null);
+  const [processing, setProcessing] = useState(false);
+
+  const [users, setUsers] = useState([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState("");
+
+  const [filters, setFilters] = useState({});
+  const [page, setPage] = useState(1);
+  const [logs, setLogs] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [auditLoading, setAuditLoading] = useState(true);
+  const [auditError, setAuditError] = useState("");
+
+  const refresh = useCallback(() => {
+    setTick((currentTick) => currentTick + 1);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setSessionsLoading(true);
+
+    fetchManagedSessions({ page: 1, limit: 50, signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setSessions(result.data);
+        setSessionsError("");
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setSessions([]);
+        setSessionsError(getErrorMessage(error, "Could not load sessions."));
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        setSessionsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [tick]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    setEscalationsLoading(true);
+
+    fetchEscalatedApprovals()
+      .then((result) => {
+        if (!isCurrent) return;
+        setEscalations(result);
+        setEscalationsError("");
+      })
+      .catch((error) => {
+        if (!isCurrent) return;
+        setEscalations([]);
+        setEscalationsError(
+          getErrorMessage(error, "Could not load escalated approvals."),
+        );
+      })
+      .finally(() => {
+        if (isCurrent) setEscalationsLoading(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [tick]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    setDefaultsLoading(true);
+
+    previewOverdueDefaults()
+      .then((result) => {
+        if (!isCurrent) return;
+        setDefaults(result);
+        setDefaultsError("");
+      })
+      .catch((error) => {
+        if (!isCurrent) return;
+        setDefaults([]);
+        setDefaultsError(
+          getErrorMessage(error, "Could not load overdue defaults preview."),
+        );
+      })
+      .finally(() => {
+        if (isCurrent) setDefaultsLoading(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [tick]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setUsersLoading(true);
+
+    fetchAdminUsers({}, { signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setUsers(result);
+        setUsersError("");
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setUsers([]);
+        setUsersError(
+          getErrorMessage(error, "User directory endpoint unavailable."),
+        );
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        setUsersLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [tick]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setAuditLoading(true);
+
+    fetchAuditLogs(
+      { ...filters, page, limit: 20 },
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setLogs(result.data);
+        setPagination(result.pagination);
+        setAuditError("");
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setLogs([]);
+        setPagination(null);
+        setAuditError(getErrorMessage(error, "Could not load audit logs."));
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        setAuditLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [filters, page, tick]);
+
+  function confirm(actionSpec) {
+    setActionError("");
+    setSpec({ ...actionSpec, nonce: Date.now() });
+  }
+
+  function cancel() {
+    if (busy) return;
+    setSpec(null);
+    setActionError("");
+  }
+
+  async function run(payload) {
+    if (!spec) return;
+
+    setBusy(true);
+    setActionError("");
+
+    try {
+      const message = await spec.execute(payload);
+      setSpec(null);
+      setBanner(message);
+      refresh();
+    } catch (error) {
+      setActionError(getErrorMessage(error, "Operation failed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function sessionAction(actionName, session) {
+    const sessionId = session.sessionId;
+    const actionConfigs = {
+      CLOSE_SESSION: {
+        title: `Close session #${sessionId}?`,
+        description: `Closing "${session.title}" ends bidding immediately and moves active listings to settlement review.`,
+        confirmLabel: "Close session",
+        tone: "danger",
+        showReason: true,
+        execute: async ({ reason }) => {
+          await closeSession(sessionId, reason);
+          return `Session #${sessionId} closed successfully.`;
+        },
+      },
+      APPROVE_SESSION: {
+        title: `Approve session #${sessionId}?`,
+        description: `Approving "${session.title}" schedules it for the auction. Confirm that its listings and schedule are ready.`,
+        confirmLabel: "Approve session",
+        tone: "primary",
+        execute: async () => {
+          await approveSession(sessionId);
+          return `Session #${sessionId} approved and scheduled.`;
+        },
+      },
+      RETURN_SESSION: {
+        title: `Return session #${sessionId} to draft?`,
+        description: `Returning "${session.title}" to draft removes it from the approval queue until the seller resubmits it.`,
+        confirmLabel: "Return to draft",
+        requireReason: true,
+        execute: async ({ reason }) => {
+          await returnSession(sessionId, reason);
+          return `Session #${sessionId} returned to DRAFT.`;
+        },
+      },
+      SUSPEND_SESSION: {
+        title: `Suspend live session #${sessionId}?`,
+        description: `Suspending "${session.title}" pauses bidding while the issue is reviewed.`,
+        confirmLabel: "Suspend session",
+        requireReason: true,
+        execute: async ({ reason }) => {
+          await suspendSession(sessionId, reason);
+          return `Session #${sessionId} suspended.`;
+        },
+      },
+      RESUME_SESSION: {
+        title: `Resume session #${sessionId}?`,
+        description: `Resuming "${session.title}" reopens bidding. You can optionally set a new end time.`,
+        confirmLabel: "Resume session",
+        tone: "primary",
+        showReason: true,
+        showEndTime: true,
+        execute: async (payload) => {
+          await resumeSession(sessionId, payload);
+          return `Session #${sessionId} resumed and is now LIVE.`;
+        },
+      },
+      EXTEND_SESSION: {
+        title: `Extend session #${sessionId}?`,
+        description: `Set a new end time for "${session.title}" and provide the reason for the extension.`,
+        confirmLabel: "Extend session",
+        tone: "gold",
+        requireReason: true,
+        showEndTime: true,
+        endTimeRequired: true,
+        execute: async (payload) => {
+          await extendSession(sessionId, payload);
+          return `Session #${sessionId} end time extended.`;
+        },
+      },
+      CANCEL_SESSION: {
+        title: `Cancel session #${sessionId}?`,
+        description: `Cancelling "${session.title}" stops the auction and prevents further bidding.`,
+        confirmLabel: "Cancel session",
+        requireReason: true,
+        execute: async ({ reason }) => {
+          await cancelSession(sessionId, reason);
+          return `Session #${sessionId} cancelled.`;
+        },
+      },
+    };
+
+    confirm(actionConfigs[actionName]);
+  }
+
+  function decideWinner(escalation, isApproved) {
+    confirm({
+      title: `${isApproved ? "Approve" : "Reject"} win for listing #${escalation.listingId}?`,
+      confirmLabel: isApproved ? "Approve win" : "Reject win",
+      tone: isApproved ? "gold" : "danger",
+      requireReason: !isApproved,
+      showReason: isApproved,
+      execute: async ({ reason }) => {
+        if (isApproved) {
+          await adminApproveWin(escalation.listingId, reason);
+        } else {
+          await adminRejectWin(escalation.listingId, reason);
+        }
+
+        return `Listing #${escalation.listingId} win ${isApproved ? "approved" : "rejected"} on behalf of seller.`;
+      },
+    });
+  }
+
+  function requestDefaultProcessing() {
+    confirm({
+      title: "Process overdue defaults now?",
+      description: defaults.length
+        ? `This will process ${defaults.length} overdue installment(s), forfeit deposits, and mark defaulting bidders as DEFAULTED.`
+        : "No overdue installments are currently previewed. Running this will confirm there is nothing to process.",
+      confirmLabel: "Process Defaults",
+      execute: async () => {
+        setProcessing(true);
+
+        try {
+          const result = await processOverdueDefaults();
+          setLastResult(result);
+          return result.processedCount
+            ? `Processed ${result.processedCount} overdue default(s); ${result.defaultedBidderIds.length} bidder(s) defaulted.`
+            : "Nothing to process � no overdue defaults found.";
+        } finally {
+          setProcessing(false);
+        }
+      },
+    });
+  }
+
+  function decideVerification(user, verificationStatus) {
+    const isRejected = verificationStatus === "REJECTED";
+
+    confirm({
+      title: `${isRejected ? "Reject verification for" : "Verify bidder"} #${user.userId}?`,
+      confirmLabel: isRejected ? "Reject verification" : "Approve verification",
+      tone: isRejected ? "danger" : "primary",
+      requireReason: isRejected,
+      showReason: !isRejected,
+      execute: async ({ reason }) => {
+        await updateBidderVerification(user.userId, {
+          verificationStatus,
+          reason,
+        });
+        return `Bidder #${user.userId} verification updated to ${verificationStatus}.`;
+      },
+    });
+  }
+
+  function changeUserStatus(user, accountStatus) {
+    confirm({
+      title: `Set user #${user.userId} to ${accountStatus}?`,
+      confirmLabel: `Set ${accountStatus}`,
+      requireReason: true,
+      execute: async ({ reason }) => {
+        await updateUserAccountStatus(user.userId, { accountStatus, reason });
+        return `User #${user.userId} status changed to ${accountStatus}.`;
+      },
+    });
+  }
+
+  const liveSessionCount = sessions.filter(
+    (session) => session.status === "LIVE",
+  ).length;
+  const pendingEscalationCount = escalations.filter(
+    (escalation) => escalation.approvalStatus === "PENDING",
+  ).length;
+  const pendingVerificationCount = users.filter(
+    (user) =>
+      user.userRole === "BIDDER" && user.verificationStatus === "PENDING",
+  ).length;
+
+  const kpis = [
+    {
+      label: "Live sessions",
+      value: sessionsError ? "�" : liveSessionCount,
+      description: `${sessions.length} total managed`,
+      isWarning: false,
+    },
+    {
+      label: "Escalated approvals",
+      value: escalationsError ? "�" : pendingEscalationCount,
+      description: "awaiting admin decision",
+      isWarning: pendingEscalationCount > 0,
+    },
+    {
+      label: "Overdue defaults",
+      value: defaultsError ? "�" : defaults.length,
+      description: "ready to process",
+      isWarning: defaults.length > 0,
+    },
+    {
+      label: "Pending verifications",
+      value: usersError ? "�" : pendingVerificationCount,
+      description: "bidder reviews",
+      isWarning: false,
+    },
+  ];
+
+  return (
+    <div className="bidder-dashboard admin-dashboard">
+      {isAdminMockMode() && (
+        <div className="alert alert--info demo-mode-banner" role="status">
+          {ADMIN_DEMO_BANNER}
+        </div>
+      )}
+      <section className="bidder-hero">
+        <div>
+          <h1 className="bidder-hero__title">Admin Dashboard</h1>
+          <p className="bidder-hero__subtitle">
+            Auction closing, escalated winner approvals, overdue defaults,
+            account governance and audit logs
+          </p>
+        </div>
+        <div className="bidder-kpi-grid">
+          {kpis.map((kpi) => (
+            <div
+              className={`bidder-kpi${kpi.isWarning ? " is-warn" : ""}`}
+              key={kpi.label}
+            >
+              <span className="bidder-kpi__label">{kpi.label}</span>
+              <span className="bidder-kpi__value">{kpi.value}</span>
+              <span className="bidder-kpi__meta">{kpi.description}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {banner && (
+        <div
+          className="alert alert--success admin-operation-banner"
+          role="status"
+        >
+          <span>{banner}</span>
+          <button
+            type="button"
+            className="btn btn--outline btn--sm"
+            onClick={() => setBanner("")}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <nav
+        className="bidder-tabs"
+        role="tablist"
+        aria-label="Admin dashboard sections"
+      >
+        {TABS.map(([tabId, label]) => (
+          <button
+            key={tabId}
+            type="button"
+            role="tab"
+            id={`admin-tab-${tabId}`}
+            aria-selected={tab === tabId}
+            className={`bidder-tab ${tab === tabId ? "is-active" : ""}`}
+            onClick={() => setTab(tabId)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <div role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>
+        {tab === "sessions" && (
+          <SessionsTab
+            sessions={sessions}
+            loading={sessionsLoading}
+            error={sessionsError}
+            onActionRequest={sessionAction}
+          />
+        )}
+        {tab === "escalations" && (
+          <EscalationsTab
+            escalations={escalations}
+            loading={escalationsLoading}
+            error={escalationsError}
+            onApproveWin={(escalation) => decideWinner(escalation, true)}
+            onRejectWin={(escalation) => decideWinner(escalation, false)}
+          />
+        )}
+        {tab === "defaults" && (
+          <DefaultsTab
+            preview={defaults}
+            loading={defaultsLoading}
+            error={defaultsError}
+            lastResult={lastResult}
+            processing={processing}
+            onRefreshPreview={refresh}
+            onRequestProcess={requestDefaultProcessing}
+          />
+        )}
+        {tab === "users" && (
+          <UsersVerificationTab
+            users={users}
+            listLoading={usersLoading}
+            listError={usersError}
+            refreshTick={tick}
+            onLookupUser={fetchUserById}
+            onVerificationDecision={decideVerification}
+            onStatusChange={changeUserStatus}
+          />
+        )}
+        {tab === "audit" && (
+          <AuditLogsTab
+            logs={logs}
+            pagination={pagination}
+            loading={auditLoading}
+            error={auditError}
+            onApplyFilters={(nextFilters) => {
+              setPage(1);
+              setFilters(nextFilters);
+            }}
+            onPageChange={setPage}
+          />
+        )}
+      </div>
+
+      <ConfirmActionModal
+        key={spec?.nonce}
+        open={Boolean(spec)}
+        title={spec?.title}
+        description={spec?.description}
+        confirmLabel={spec?.confirmLabel ?? "Confirm"}
+        tone={spec?.tone ?? "danger"}
+        requireReason={Boolean(spec?.requireReason)}
+        showReason={Boolean(spec?.showReason)}
+        showEndTime={Boolean(spec?.showEndTime)}
+        endTimeRequired={Boolean(spec?.endTimeRequired)}
+        submitting={busy}
+        error={actionError}
+        onCancel={cancel}
+        onConfirm={run}
+      />
+    </div>
+  );
+}
+
 export default AdminDashboardPage;
