@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { StatusBanners } from './StatusBanners.jsx';
+import { EgyptFlagStripe, PortalBrand } from './PortalBrand.jsx';
 
 function navLinksForRole(role) {
   switch (role) {
@@ -43,8 +44,9 @@ export function Layout({ children }) {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <span className="app-title">Government Asset Auction Portal</span>
+      <EgyptFlagStripe />
+      <header className="site-header">
+        <PortalBrand compact />
         <span className="app-user">
           {user?.email ? <span>{user.email} · </span> : null}
           <span>{user?.userRole ?? ''}</span>

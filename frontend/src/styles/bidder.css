@@ -1,0 +1,1063 @@
+/* Bidder dashboard visual system.
+   Nile Navy ink + Egyptian Royal Gold accent on a warm-paper neutral ramp.
+   Colour and detail live in the auction content (lots, release passes);
+   chrome stays quiet. Physical properties are avoided so the layout
+   mirrors under dir="rtl" (see references/rtl.md rules). */
+
+/* Bidder tokens are scoped to the dashboard and its modals so they do
+   not overwrite the shared portal palette (portal-pages.css :root) used
+   by Login, Register and Admin pages. */
+.bidder-dashboard,
+.modal-backdrop {
+  --egypt-red: #ce1126;
+  --egypt-black: #111318;
+  --egypt-gold: #c59b27;
+  --egypt-gold-dark: #856408;
+  --nile-navy: #0f2744;
+  --nile-navy-light: #1a3b63;
+  --surface: #fdfbf7;
+  --surface-raised: #ffffff;
+  --surface-muted: #f1ece1;
+  --border: rgba(31, 27, 22, 0.12);
+  --border-strong: rgba(31, 27, 22, 0.24);
+  --text-main: #1f1b16;
+  --text-secondary: #5e554a;
+  --text-muted: #766c5e;
+  --ok-bg: #e7f3ea;
+  --ok-text: #166534;
+  --ok-dot: #1e9e52;
+  --warn-bg: #fbf0d3;
+  --warn-text: #8a5a00;
+  --warn-dot: #c47f0a;
+  --neutral-dot: #8a847a;
+  --err-bg: #fdecec;
+  --err-text: #a11b22;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* --- Dashboard page frame ---
+   The shared shell caps .app-main at 1080px; widen only when this
+   dashboard is mounted so auctions get a real working width. */
+
+.app-main:has(> .bidder-dashboard) {
+  max-width: 1320px;
+  padding: 24px 32px 48px;
+}
+
+.bidder-dashboard {
+  color: var(--text-main);
+}
+
+.demo-mode-banner {
+  margin: 0 0 16px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Keyboard focus is visible everywhere in the dashboard and its dialogs. */
+.bidder-dashboard :focus-visible,
+.modal-card :focus-visible {
+  outline: 2px solid var(--egypt-gold-dark);
+  outline-offset: 2px;
+}
+
+/* --- Page header + account figures --- */
+
+.bidder-hero {
+  padding: 8px 0 0;
+  display: grid;
+  gap: 16px;
+}
+
+.bidder-hero__title {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.15;
+  font-weight: 600;
+  color: var(--nile-navy);
+}
+
+.bidder-hero__subtitle {
+  margin: 8px 0 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  max-width: 62ch;
+}
+
+.bidder-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.bidder-kpi {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bidder-kpi + .bidder-kpi {
+  border-inline-start: 1px solid var(--border);
+}
+
+.bidder-kpi__label {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.bidder-kpi__value {
+  font-size: 1.35rem;
+  line-height: 1.2;
+  font-weight: 500;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.bidder-kpi__value.is-ok {
+  color: var(--ok-text);
+}
+
+.bidder-kpi__value.is-warn {
+  color: var(--warn-text);
+}
+
+.bidder-kpi__meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Eligibility checks --- */
+
+.eligibility-panel {
+  margin-top: 16px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.eligibility-panel.is-blocked {
+  border-color: rgba(161, 27, 34, 0.4);
+  background: #fdf6f5;
+}
+
+.eligibility-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.eligibility-panel__header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.eligibility-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px 24px;
+  font-size: 0.88rem;
+}
+
+.eligibility-list li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+
+.eligibility-check {
+  flex: 0 0 20px;
+  width: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.eligibility-list li.is-pass {
+  color: var(--text-secondary);
+}
+
+.eligibility-list li.is-pass .eligibility-check {
+  color: var(--ok-text);
+}
+
+.eligibility-list li.is-fail {
+  color: var(--err-text);
+}
+
+.eligibility-list li.is-fail .eligibility-check {
+  color: var(--err-text);
+}
+
+/* --- Tabs --- */
+
+.bidder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 32px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bidder-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  padding: 10px 16px;
+  border-radius: 10px 10px 0 0;
+  font-weight: 500;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent;
+  transition:
+    color 150ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+}
+
+.bidder-tab:hover {
+  color: var(--text-main);
+  background: var(--surface-muted);
+}
+
+.bidder-tab.is-active {
+  color: var(--nile-navy);
+  font-weight: 600;
+  background: var(--surface);
+  box-shadow: inset 0 -2px 0 var(--egypt-gold);
+}
+
+/* --- Filters --- */
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.filter-input,
+.filter-select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 0.92rem;
+  color: var(--text-main);
+  transition: border-color 150ms var(--ease-out);
+}
+
+.filter-input {
+  flex: 1 1 260px;
+}
+
+.filter-input:focus:not(:focus-visible),
+.filter-select:focus:not(:focus-visible),
+.modal-card input:focus:not(:focus-visible),
+.modal-card select:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.filter-input:focus,
+.filter-select:focus,
+.modal-card input:focus,
+.modal-card select:focus {
+  border-color: var(--nile-navy);
+}
+
+/* --- Sessions and lots --- */
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.session-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--egypt-gold);
+  border-radius: 16px;
+  padding: 24px;
+}
+
+.session-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+
+.session-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-card__title {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--nile-navy);
+}
+
+.session-card__sub {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+/* Quiet status: a dot in the status colour plus plain text, no pill. */
+.status-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.status-indicator::before {
+  content: "";
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--neutral-dot);
+}
+
+.status-indicator--open {
+  color: var(--ok-text);
+}
+
+.status-indicator--open::before {
+  background: var(--ok-dot);
+}
+
+.status-indicator--upcoming {
+  color: var(--warn-text);
+}
+
+.status-indicator--upcoming::before {
+  background: var(--warn-dot);
+}
+
+.status-indicator--registered {
+  color: var(--nile-navy);
+}
+
+.status-indicator--registered::before {
+  background: var(--nile-navy);
+}
+
+.session-card__deposit-box {
+  min-width: 200px;
+  text-align: end;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.deposit-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.deposit-amount {
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.lots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.lot-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface-raised);
+  transition:
+    border-color 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
+}
+
+.lot-card:hover {
+  border-color: var(--border-strong);
+}
+
+.lot-card__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.lot-tag {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--nile-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.lot-category {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.lot-card__title {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.lot-card__condition {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* Pricing: each figure sits with its own label. The current highest bid
+   leads as one wide row; the remaining figures share three columns. */
+.lot-pricing {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px 16px;
+  margin: 4px 0;
+  padding: 12px 16px;
+  background: var(--surface-muted);
+  border-radius: 10px;
+}
+
+.lot-pricing__item {
+  min-width: 0;
+}
+
+.lot-pricing__item--lead {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lot-pricing dt {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.lot-pricing dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.lot-pricing__item--lead dt {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.lot-pricing__item--lead dd {
+  margin: 0;
+  font-size: 1.4rem;
+  line-height: 1.15;
+  font-weight: 600;
+  color: var(--nile-navy);
+  text-align: end;
+}
+
+.lot-card__footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.lot-bids-meta {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.session-register-row {
+  margin-top: 20px;
+}
+
+.session-register-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+/* --- Detail grid (shared by wins, modals and release passes) --- */
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin: 0;
+  padding: 16px;
+  background: var(--surface-muted);
+  border-radius: 10px;
+}
+
+.detail-grid dt {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.detail-grid dd {
+  margin: 2px 0 0;
+  font-size: 0.92rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+/* --- Tables --- */
+
+.table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 12px 16px;
+  text-align: start;
+  border-bottom: 1px solid var(--border);
+}
+
+.data-table th {
+  background: var(--surface-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.data-table tbody tr {
+  transition: background-color 150ms var(--ease-out, ease-out);
+}
+
+.data-table tbody tr:hover {
+  background: var(--surface-muted);
+}
+
+.data-table .num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: end;
+}
+
+.table-sub {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* --- Release passes (printed permit) --- */
+
+.passes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 16px;
+}
+
+.release-pass {
+  position: relative;
+  background: var(--surface-raised);
+  border: 1px solid #b9c4d4;
+  border-top: 4px solid var(--egypt-gold);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: hidden;
+}
+
+.release-pass__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.release-pass__brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.release-pass__gov {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--egypt-gold-dark);
+}
+
+.release-pass__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+/* --- Deposits summary --- */
+
+.deposit-summary-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.deposit-stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.deposit-stat span {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.deposit-stat strong {
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Buttons --- */
+
+.btn {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out, ease-out),
+    border-color 150ms var(--ease-out, ease-out),
+    color 150ms var(--ease-out, ease-out),
+    transform 120ms var(--ease-out, ease-out);
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn--sm {
+  padding: 6px 12px;
+  font-size: 0.84rem;
+}
+
+.btn--primary {
+  background: var(--nile-navy);
+  color: #ffffff;
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--nile-navy-light);
+}
+
+.btn--gold {
+  background: var(--egypt-gold);
+  color: #1c1503;
+}
+
+.btn--gold:hover:not(:disabled) {
+  background: #b3891f;
+}
+
+.btn--outline {
+  background: var(--surface-raised, #ffffff);
+  border-color: var(--border-strong, #c5d0de);
+  color: var(--text-main);
+}
+
+.btn--outline:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+/* --- Badges --- */
+
+.badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge--open,
+.badge--success,
+.badge--deposit-applied {
+  background: var(--ok-bg);
+  border-color: transparent;
+  color: var(--ok-text);
+}
+
+.badge--upcoming,
+.badge--warning,
+.badge--deposit-held {
+  background: var(--warn-bg);
+  border-color: transparent;
+  color: var(--warn-text);
+}
+
+.badge--closed,
+.badge--neutral,
+.badge--deposit-refunded {
+  background: rgba(31, 27, 22, 0.06);
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.badge--deposit-forfeited {
+  background: var(--err-bg);
+  border-color: transparent;
+  color: var(--err-text);
+}
+
+/* --- Alerts and empty states --- */
+
+.alert {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.alert--success {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.alert--error {
+  background: var(--err-bg);
+  color: var(--err-text);
+}
+
+.alert--info {
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong, #c5d0de);
+  color: var(--text-secondary);
+}
+
+.bid-modal__self-outbid-confirm {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px !important;
+}
+
+.bid-modal__self-outbid-confirm input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+}
+
+.empty-card,
+.bidder-loading {
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: 16px;
+  padding: 32px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+/* --- Modals --- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 27, 42, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 50;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  color: var(--text-main);
+}
+
+.modal-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--nile-navy);
+}
+
+.modal-card h3 {
+  margin: 20px 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.modal-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.modal-card input,
+.modal-card select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+.modal-card .filter-bar {
+  margin: 12px 0 0;
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+
+.modal-actions .btn {
+  min-width: 120px;
+}
+
+/* Demo-only release pass watermark (mock mode). Presence is a product
+   requirement; only its ink weight changed. */
+.demo-watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform: rotate(-20deg);
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: rgba(15, 39, 68, 0.16);
+  text-transform: uppercase;
+  z-index: 5;
+}
+
+@media print {
+  .no-print,
+  .site-header,
+  .egypt-flag-stripe,
+  .app-nav,
+  .status-banners,
+  .bidder-hero,
+  .eligibility-panel,
+  .bidder-tabs,
+  .demo-mode-banner {
+    display: none !important;
+  }
+
+  .release-pass {
+    break-inside: avoid;
+    border-width: 1px;
+  }
+
+  .passes-grid.is-printing-single .release-pass:not(.is-print-target) {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bidder-dashboard *,
+  .bidder-dashboard *::before,
+  .bidder-dashboard *::after,
+  .modal-card *,
+  .modal-card *::before,
+  .modal-card *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .btn:active {
+    transform: none;
+  }
+}
+
+/* --- Responsive --- */
+
+/* The KPI grid stays multi-column at this width (auto-fit), so the
+   inline-start dividers from the base rule remain correct here. */
+
+@media (max-width: 768px) {
+  .app-main:has(> .bidder-dashboard) {
+    padding: 16px 16px 32px;
+  }
+
+  .bidder-hero__title {
+    font-size: 1.6rem;
+  }
+
+  .session-card {
+    padding: 20px 16px;
+  }
+
+  .session-card__header {
+    flex-direction: column;
+  }
+
+  .session-card__deposit-box {
+    text-align: start;
+  }
+
+  .lots-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .passes-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .release-pass__footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* Shared header compaction on small screens, scoped to this dashboard. */
+@media (max-width: 640px) {
+  .app-shell:has(.bidder-dashboard) .site-header {
+    padding: 12px 16px;
+  }
+
+  .app-shell:has(.bidder-dashboard) .app-user {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: 8px;
+  }
+
+  .app-shell:has(.bidder-dashboard) .app-user > span:first-child {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  .app-shell:has(.bidder-dashboard) .app-user button {
+    white-space: nowrap;
+  }
+
+  .bidder-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bidder-kpi + .bidder-kpi {
+    border-inline-start: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .lot-pricing {
+    gap: 8px 12px;
+    padding: 12px;
+  }
+
+  .modal-actions .btn {
+    flex: 1 1 100%;
+  }
+}

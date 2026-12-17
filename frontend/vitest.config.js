@@ -7,5 +7,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     include: ['src/**/*.test.{js,jsx}'],
+    // vmThreads workers crash on this Windows sandbox; threads is the
+    // portable pool that keeps the default isolation behavior.
+    pool: 'threads',
   },
 });

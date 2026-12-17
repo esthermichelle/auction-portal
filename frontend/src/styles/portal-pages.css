@@ -1,0 +1,936 @@
+/* Shared portal visual system (Nile Navy / Royal Gold) for the
+   authentication pages, shared layout, status banners, confirm dialog
+   and admin audit logs. Existing class names are preserved so the
+   current components keep working unchanged. */
+
+:root {
+  --nile-navy: #0f2744;
+  --nile-navy-light: #1a3b63;
+  --egypt-gold: #c59b27;
+  --egypt-gold-dark: #9c7715;
+  --egypt-red: #ce1126;
+  --egypt-black: #111318;
+  --surface: #ffffff;
+  --surface-muted: #f5f7fa;
+  --border: #dce3ec;
+  --text-main: #132235;
+  --text-muted: #52637a;
+  --ok-bg: #e8f7ee;
+  --ok-text: #15663a;
+  --warn-bg: #fff5e0;
+  --warn-text: #8a5a00;
+  --err-bg: #fdecec;
+  --err-text: #a11b22;
+}
+
+/* --- Flag stripe (rendered once by the shared Layout shell) --- */
+
+.egypt-flag-stripe {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 4px;
+  width: 100%;
+}
+
+.egypt-flag-stripe__red {
+  background: var(--egypt-red);
+}
+
+.egypt-flag-stripe__white {
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.egypt-flag-stripe__black {
+  background: var(--egypt-black);
+}
+
+/* --- Portal brand (shared header) --- */
+
+.portal-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.portal-brand__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portal-brand__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.portal-brand__title {
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--nile-navy);
+  line-height: 1.2;
+}
+
+.portal-brand__subtitle {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.egypt-flag-svg {
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+  flex-shrink: 0;
+}
+
+/* --- Shared shell (Layout) --- */
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-muted);
+}
+
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1.25rem;
+  background: var(--nile-navy);
+  color: #ffffff;
+}
+
+.site-header .portal-brand__title {
+  color: #ffffff;
+}
+
+.app-title {
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.app-user {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.app-nav {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.6rem 1.25rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.app-nav-link,
+.app-nav-home {
+  color: var(--nile-navy);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app-nav-link.active {
+  text-decoration: underline;
+  color: var(--nile-navy);
+}
+
+.app-main {
+  flex: 1;
+  max-width: 1080px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem;
+}
+
+/* --- Authentication pages --- */
+
+.auth-page {
+  display: flex;
+  justify-content: center;
+  padding: 3rem 1rem;
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: 100%;
+  max-width: 380px;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--egypt-gold);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 39, 68, 0.08);
+}
+
+.auth-card h1 {
+  margin: 0;
+  font-size: 1.3rem;
+  color: var(--nile-navy);
+}
+
+.notice-message {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  background: var(--ok-bg);
+  border: 1px solid #a9d3b5;
+  border-radius: 4px;
+  color: var(--ok-text);
+}
+
+.error-message {
+  padding: 0.6rem 0.8rem;
+  background: var(--err-bg);
+  border: 1px solid #f3b8b8;
+  border-radius: 4px;
+  color: var(--err-text);
+}
+
+/* --- Status banners (StatusBanners / account summary) --- */
+
+.status-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.status-banner {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 0.9rem;
+}
+
+.status-banner.warning {
+  background: var(--warn-bg);
+  border-color: #e5c15c;
+  color: var(--warn-text);
+}
+
+.account-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.account-summary dt {
+  font-weight: 600;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.account-summary dd {
+  margin: 0.15rem 0 0;
+}
+
+/* --- Confirm dialog (native dialog) --- */
+
+.confirm-dialog {
+  max-width: 380px;
+  padding: 1.25rem;
+  background: var(--surface);
+  border-radius: 8px;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.confirm-dialog button {
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.confirm-dialog button.secondary {
+  background: #ffffff;
+  border-color: var(--border);
+  color: var(--nile-navy);
+}
+
+.confirm-dialog button.danger {
+  background: var(--egypt-red);
+  border-color: var(--egypt-red);
+  color: #ffffff;
+}
+
+.confirm-dialog button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* --- Admin audit logs --- */
+
+.audit-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+  margin: 1rem 0;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.audit-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.audit-filters input,
+.audit-filters select {
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.audit-filter-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.audit-table th,
+.audit-table td {
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.audit-table th {
+  background: var(--surface-muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.audit-pagination {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.empty-state {
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.audit-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 39, 68, 0.35);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 20;
+}
+
+.audit-drawer {
+  width: min(480px, 100%);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--surface);
+  padding: 1.25rem;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.2);
+}
+
+.audit-drawer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.audit-details {
+  margin: 0.75rem 0 1.25rem;
+}
+
+.detail-row {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.detail-row dt {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.detail-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Buttons used by portal chrome and dialogs. */
+.portal-btn {
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.portal-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.portal-btn--primary {
+  background: var(--nile-navy);
+  color: #ffffff;
+}
+
+.portal-btn--outline {
+  background: #ffffff;
+  border-color: var(--border);
+  color: var(--text-main);
+}
+
+/* --- Login & Register pages (split layout) ---
+   Scoped under .login-page (shared by Login and Register pages).
+   Warm-paper ramp local to these pages; navy ink and Royal Gold carry
+   the brand. */
+
+.login-page {
+  --login-paper: #f7f4ee;
+  --login-surface: #fdfbf7;
+  --login-raised: #ffffff;
+  --login-ink: #0f2744;
+  --login-ink-light: #1a3b63;
+  --login-gold: #c59b27;
+  --login-gold-dark: #856408;
+  --login-gold-soft: #e8cf8a;
+  --login-border: rgba(31, 27, 22, 0.14);
+  --login-border-strong: rgba(31, 27, 22, 0.28);
+  --login-text: #1f1b16;
+  --login-text-secondary: #5e554a;
+  --login-text-muted: #6f6657;
+  --login-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  display: grid;
+  grid-template-columns: minmax(400px, 44%) 1fr;
+  min-height: 100dvh;
+  background: var(--login-paper);
+  color: var(--login-text);
+}
+
+.login-page :focus-visible {
+  outline: 2px solid var(--login-gold-dark);
+  outline-offset: 2px;
+}
+
+/* Brand panel */
+
+.login-page__brand {
+  display: flex;
+  flex-direction: column;
+  background: var(--login-ink);
+  color: #ffffff;
+}
+
+.login-page__brand-inner {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  padding: 48px;
+  max-width: 560px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+/* PortalBrand is designed for light surfaces; restyle it for navy ink. */
+.login-page__brand .portal-brand__title {
+  color: #ffffff;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  max-width: 16ch;
+}
+
+.login-page__brand .portal-brand__subtitle {
+  color: var(--login-gold-soft);
+  font-size: 0.95rem;
+  line-height: 1.7;
+  letter-spacing: 0;
+}
+
+.login-page__brand .portal-brand {
+  gap: 16px;
+}
+
+.login-page__statement {
+  margin: 8px 0 0;
+  font-size: 1.9rem;
+  line-height: 1.2;
+  font-weight: 500;
+  color: #ffffff;
+  max-width: 16ch;
+}
+
+.login-page__support {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: #c3d2e4;
+  max-width: 38ch;
+}
+
+/* Register slip: a printed auction-register document, built in code.
+   Purely presentational; carries no data claims. */
+.login-page__register-slip {
+  margin-top: 16px;
+  padding: 20px 24px;
+  background: var(--login-surface);
+  border-radius: 12px;
+  transform: rotate(-1.2deg);
+  box-shadow: 0 8px 24px rgba(7, 17, 32, 0.35);
+}
+
+.login-page__register-slip-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 2px solid var(--login-gold);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--login-ink);
+}
+
+.login-page__register-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 0.85rem;
+  color: var(--login-text-secondary);
+}
+
+.login-page__register-row + .login-page__register-row {
+  border-top: 1px solid var(--login-border);
+}
+
+.login-page__register-marker {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  background: var(--login-gold);
+}
+
+.login-page__register-line {
+  flex: 1;
+  height: 1px;
+  background: var(--login-border-strong);
+}
+
+/* Form side */
+
+.login-page__form-side {
+  display: grid;
+  place-items: center;
+  padding: 48px 32px;
+}
+
+.login-page__form-wrap {
+  width: 100%;
+  max-width: 400px;
+}
+
+.login-page__form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.login-page__form h1 {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.15;
+  font-weight: 600;
+  color: var(--login-ink);
+}
+
+.login-page__intro {
+  margin: -12px 0 12px;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--login-text-secondary);
+}
+
+.login-page .error-message,
+.login-page .notice-message {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.login-page .error-message {
+  background: #fdecec;
+  color: #a11b22;
+}
+
+.login-page .notice-message {
+  background: #e7f3ea;
+  color: #166534;
+}
+
+.login-page__field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.login-page__field label {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--login-text);
+}
+
+.login-page__field input {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 1px solid var(--login-border-strong);
+  border-radius: 10px;
+  background: var(--login-raised);
+  font-size: 1rem;
+  color: var(--login-text);
+  transition: border-color 150ms var(--login-ease);
+}
+
+.login-page__field input:focus {
+  border-color: var(--login-ink);
+}
+
+.login-page__field input:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.login-page__password-wrap {
+  position: relative;
+}
+
+.login-page__password-wrap input {
+  padding-inline-end: 72px;
+}
+
+.login-page__password-toggle {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 56px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--login-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms var(--login-ease);
+}
+
+.login-page__password-toggle:hover {
+  background: var(--login-paper);
+}
+
+.login-page__submit {
+  min-height: 48px;
+  padding: 12px 20px;
+  border: 1px solid var(--login-ink);
+  border-radius: 10px;
+  background: var(--login-ink);
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--login-ease),
+    border-color 150ms var(--login-ease),
+    transform 120ms var(--login-ease);
+}
+
+.login-page__submit:hover:not(:disabled) {
+  background: var(--login-ink-light);
+  border-color: var(--login-ink-light);
+}
+
+.login-page__submit:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.login-page__submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.login-page__register-link {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  color: var(--login-text-secondary);
+}
+
+.login-page__register-link a {
+  color: var(--login-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  border-radius: 4px;
+  transition: color 150ms var(--login-ease);
+}
+
+.login-page__register-link a:hover {
+  color: var(--login-ink-light);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-page *,
+  .login-page *::before,
+  .login-page *::after {
+    transition: none !important;
+  }
+
+  .login-page__register-slip {
+    transform: none;
+  }
+}
+
+/* Tablet */
+
+@media (max-width: 1024px) {
+  .login-page {
+    grid-template-columns: minmax(320px, 40%) 1fr;
+  }
+
+  .login-page__brand-inner {
+    padding: 32px;
+  }
+
+  .login-page__statement {
+    font-size: 1.6rem;
+  }
+}
+
+/* Mobile: brand becomes a compact strip; the form stays one step away. */
+
+@media (max-width: 768px) {
+  .login-page {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .login-page__brand-inner {
+    padding: 20px 24px 24px;
+    gap: 16px;
+    justify-content: flex-start;
+  }
+
+  .login-page__brand .portal-brand__title {
+    font-size: 1rem;
+    max-width: none;
+  }
+
+  .login-page__brand .portal-brand__subtitle {
+    font-size: 0.9rem;
+  }
+
+  .login-page__statement,
+  .login-page__support,
+  .login-page__register-slip {
+    display: none;
+  }
+
+  .login-page__form-side {
+    padding: 32px 20px 48px;
+    place-items: start center;
+  }
+
+  .login-page__form-wrap {
+    max-width: 440px;
+  }
+
+  .login-page__form h1 {
+    font-size: 1.7rem;
+  }
+}
+
+/* --- Register page — shared Login split-screen design ---
+   Scoped to .login-page__* and reusing the Login tokens above. */
+
+.login-page__register-link a:visited {
+  color: var(--login-ink);
+}
+
+.login-page__field input:focus-visible {
+  outline: 2px solid var(--login-gold-dark);
+  outline-offset: 2px;
+}
+
+.login-page__form-wrap--register {
+  max-width: 480px;
+}
+
+.login-page__form--register {
+  gap: 16px;
+}
+
+.login-page__form--register .login-page__intro {
+  margin: -8px 0 4px;
+}
+
+/* Individual / Dealer segmented selector (tabs). */
+
+.login-page__tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.login-page__tab {
+  appearance: none;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--login-border-strong);
+  border-radius: 10px;
+  background: var(--login-raised);
+  color: var(--login-ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--login-ease),
+    border-color 150ms var(--login-ease),
+    color 150ms var(--login-ease);
+}
+
+.login-page__tab:hover:not(:disabled):not(.is-active) {
+  background: var(--login-surface);
+  border-color: var(--login-ink);
+}
+
+.login-page__tab.is-active {
+  background: var(--login-ink);
+  border-color: var(--login-ink);
+  color: #ffffff;
+}
+
+.login-page__tab:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.login-page__tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Paired fields share one row; the id row weights toward the national ID. */
+
+.login-page__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.login-page__row--id {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+
+.login-page__field input[aria-invalid='true'],
+.login-page__field input[aria-invalid='true']:focus {
+  border-color: #a11b22;
+}
+
+.login-page__hint {
+  margin: -2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--login-text-muted);
+}
+
+.login-page__field-error {
+  margin: -2px 0 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #a11b22;
+}
+
+/* Disabled inputs read as disabled, not merely inactive. */
+.login-page__field input:disabled {
+  background: var(--login-paper);
+  color: var(--login-text-secondary);
+  cursor: not-allowed;
+}
+
+@media (min-width: 769px) {
+  .login-page--register .login-page__brand {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100dvh;
+  }
+}
+
+@media (max-width: 768px) {
+  .login-page__form-wrap--register {
+    max-width: 480px;
+  }
+}
+
+@media (max-width: 520px) {
+  .login-page__row,
+  .login-page__row--id {
+    grid-template-columns: 1fr;
+  }
+}

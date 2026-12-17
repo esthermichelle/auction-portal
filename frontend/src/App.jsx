@@ -4,6 +4,7 @@ import { LoadingState } from './components/LoadingState.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 import { homePathForRole, useAuth } from './context/AuthContext.jsx';
 import { AuditLogsPage } from './pages/AuditLogsPage.jsx';
+import { BidderDashboardPage } from './pages/BidderDashboardPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
 import { RegisterPage } from './pages/RegisterPage.jsx';
 import { RoleHomePage } from './pages/RoleHomePage.jsx';
@@ -14,6 +15,16 @@ function RoleHome({ role }) {
     <ProtectedRoute allowedRoles={[role]}>
       <Layout>
         <RoleHomePage role={role} />
+      </Layout>
+    </ProtectedRoute>
+  );
+}
+
+function BidderDashboard() {
+  return (
+    <ProtectedRoute allowedRoles={['BIDDER']}>
+      <Layout>
+        <BidderDashboardPage />
       </Layout>
     </ProtectedRoute>
   );
@@ -47,7 +58,7 @@ export function App() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
       <Route path="/" element={<HomeRedirect />} />
-      <Route path="/bidder" element={<RoleHome role="BIDDER" />} />
+      <Route path="/bidder" element={<BidderDashboard />} />
       <Route path="/seller" element={<RoleHome role="SELLER" />} />
       <Route path="/admin" element={<RoleHome role="ADMIN" />} />
       <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />
