@@ -232,4 +232,80 @@ describe('BidderDashboardPage', () => {
     expect(await screen.findByText('Held deposits')).toBeTruthy();
     expect(screen.getByText('DEP-REF-1001')).toBeTruthy();
   });
+
+  it('ignores an older slow session fetch that resolves after a filter change', async () => {
+    const { mockBidderApi } = await import('../api/bidderMock.js');
+    const pending = [];
+    const spy = vi
+      .spyOn(mockBidderApi, 'fetchAuctionSessions')
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            pending.push(resolve);
+          }),
+      );
+
+    renderDashboard();
+    await waitFor(() => expect(pending.length).toBe(1));
+
+    fireEvent.change(screen.getByLabelText(/filter sessions by status/i), {
+      target: { value: 'OPEN' },
+    });
+    await waitFor(() => expect(pending.length).toBe(2));
+
+    // The newer filtered request resolves first.
+    pending[1]([
+      {
+        sessionId: 'NEW-1',
+        title: 'Newest Open Session',
+        status: 'OPEN',
+        authority: 'A',
+        location: 'L',
+        depositRequired: 0,
+        registered: true,
+        items: [],
+      },
+    ]);
+    expect(await screen.findByText('Newest Open Session')).toBeTruthy();
+
+    // The stale request resolves last and must not overwrite newer results.
+    pending[0]([
+      {
+        sessionId: 'OLD-1',
+        title: 'Stale Old Session',
+        status: 'OPEN',
+        authority: 'A',
+        location: 'L',
+        depositRequired: 0,
+        registered: true,
+        items: [],
+      },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByText('Stale Old Session')).toBeNull(),
+    );
+    expect(screen.getByText('Newest Open Session')).toBeTruthy();
+    spy.mockRestore();
+  });
+
+  it('refreshes sessions after a bid using the current filters', async () => {
+    const { mockBidderApi } = await import('../api/bidderMock.js');
+    const spy = vi.spyOn(mockBidderApi, 'fetchAuctionSessions');
+
+    renderDashboard();
+    const buttons = await screen.findAllByText('Place bid');
+    fireEvent.click(buttons[0]);
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText(/bid amount/i), {
+      target: { value: '550000' },
+    });
+    fireEvent.click(within(dialog).getByText('Submit bid'));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(1));
+    const lastFilters = spy.mock.calls[spy.mock.calls.length - 1][0];
+    expect(lastFilters).toEqual({ search: '', status: 'ALL' });
+    spy.mockRestore();
+  });
 });

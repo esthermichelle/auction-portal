@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage } from '../api/client.js';
 import {
@@ -66,6 +66,13 @@ export function BidderDashboardPage() {
   const [paySubmitting, setPaySubmitting] = useState(false);
   const [payError, setPayError] = useState('');
 
+  // Bumped after any mutation so every section reloads through its own
+  // cancellation-safe effect instead of an imperative reloadAll().
+  const [refreshTick, setRefreshTick] = useState(0);
+  const triggerRefresh = useCallback(() => {
+    setRefreshTick((tick) => tick + 1);
+  }, []);
+
   // Debounce the search input before it reaches the API adapter.
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchInput), 300);
@@ -95,7 +102,7 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [search, statusFilter, user?.userId]);
+  }, [search, statusFilter, user?.userId, refreshTick]);
 
   // Load wins, release passes and deposits independently so a missing
   // backend endpoint only affects its own section. Each effect is keyed
@@ -124,7 +131,7 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.userId]);
+  }, [user?.userId, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,7 +157,7 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.userId]);
+  }, [user?.userId, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -176,7 +183,7 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.userId]);
+  }, [user?.userId, refreshTick]);
 
   // Eligibility: user-level (no session) plus per-session evaluations.
   const userEvaluation = useMemo(
@@ -236,57 +243,6 @@ export function BidderDashboardPage() {
 
   // --- Actions -----------------------------------------------------------
 
-  async function reloadAll() {
-    setSessionsLoading(true);
-    setWinsLoading(true);
-    setPassesLoading(true);
-    setDepositsLoading(true);
-    const results = await Promise.allSettled([
-      fetchAuctionSessions({ search, status: statusFilter }),
-      fetchMyWins(),
-      fetchMyReleasePasses(),
-      fetchMyDeposits(),
-    ]);
-    try {
-      const [sessionsResult, winsResult, passesResult, depositsResult] = results;
-      if (sessionsResult.status === 'fulfilled') {
-        setSessions(sessionsResult.value);
-        setSessionsError('');
-      } else {
-        setSessionsError(
-          getErrorMessage(sessionsResult.reason, 'Could not reload auction sessions.'),
-        );
-      }
-      if (winsResult.status === 'fulfilled') {
-        setWins(winsResult.value);
-        setWinsError('');
-      } else {
-        setWinsError(getErrorMessage(winsResult.reason, 'Could not reload wins.'));
-      }
-      if (passesResult.status === 'fulfilled') {
-        setPasses(passesResult.value);
-        setPassesError('');
-      } else {
-        setPassesError(
-          getErrorMessage(passesResult.reason, 'Could not reload release passes.'),
-        );
-      }
-      if (depositsResult.status === 'fulfilled') {
-        setDeposits(depositsResult.value);
-        setDepositsError('');
-      } else {
-        setDepositsError(
-          getErrorMessage(depositsResult.reason, 'Could not reload deposits.'),
-        );
-      }
-    } finally {
-      setSessionsLoading(false);
-      setWinsLoading(false);
-      setPassesLoading(false);
-      setDepositsLoading(false);
-    }
-  }
-
   async function handleRegistrationConfirm() {
     if (!registrationTarget || !user) return;
     setRegistrationSubmitting(true);
@@ -294,7 +250,7 @@ export function BidderDashboardPage() {
     try {
       await registerForSession(registrationTarget.sessionId, user);
       setRegistrationSessionId(null);
-      await reloadAll();
+      triggerRefresh();
     } catch (err) {
       setRegistrationError(
         getErrorMessage(err, 'Registration failed.'),
@@ -338,7 +294,7 @@ export function BidderDashboardPage() {
       setBidRequest(null);
       setBidError('');
       setSelfOutbidRequired(false);
-      await reloadAll();
+      triggerRefresh();
     } catch (err) {
       if (isSelfOutbidConfirmationError(err)) {
         setSelfOutbidRequired(true);
@@ -360,7 +316,7 @@ export function BidderDashboardPage() {
     try {
       await payForWin(payTarget.winId, details);
       setPayRequest(null);
-      await reloadAll();
+      triggerRefresh();
     } catch (err) {
       setPayError(getErrorMessage(err, 'Payment failed.'));
     } finally {
@@ -586,6 +542,7 @@ export function BidderDashboardPage() {
 
       {payTarget ? (
         <PayModal
+          key={payTarget?.winId ?? 'pay-modal'}
           open
           onClose={closePayModal}
           win={payTarget}
