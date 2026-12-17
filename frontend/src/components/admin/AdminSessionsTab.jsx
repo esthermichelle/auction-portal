@@ -4,9 +4,15 @@ import AdminSessionDetails from './AdminSessionDetails.jsx';
 import { dateText, label, typeText } from './sessionDisplay.js';
 import './adminSessions.css';
 
-export default function AdminSessionsTab() {
+export default function AdminSessionsTab({ routeSessionId, onNavigate } = {}) {
   const [page, setPage] = useState(1);
-  const [id, select] = useState(null);
+  const [localId, selectLocal] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('');
+  const id = routeSessionId === undefined ? localId : routeSessionId;
+  function select(value) {
+    if (onNavigate) onNavigate(value);
+    else selectLocal(value);
+  }
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState('');
   const [state, setState] = useState({});
@@ -56,6 +62,12 @@ export default function AdminSessionsTab() {
     }
   }, [id, loading]);
   const pagination = result?.pagination ?? result?.meta;
+  const rows =
+    id === null && result?.data
+      ? result.data.filter(
+          (s) => !statusFilter || s.sessionStatus === statusFilter,
+        )
+      : [];
   return (
     <section className="admin-sessions">
       {id !== null && (
@@ -119,10 +131,44 @@ export default function AdminSessionsTab() {
         />
       ) : (
         <>
-          {!result.data.length ? (
+          <div className="ag-filters">
+            <label className="ag-field">
+              Status on this page
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="">All statuses</option>
+                {[
+                  'PENDING_APPROVAL',
+                  'LIVE',
+                  'SUSPENDED',
+                  'SCHEDULED',
+                  'DRAFT',
+                  'CLOSED',
+                  'CANCELLED',
+                ].map((value) => (
+                  <option key={value} value={value}>
+                    {label(value)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {statusFilter && (
+              <p className="admin-description">
+                {rows.length} matching on this page. Use pagination to review
+                other pages.
+              </p>
+            )}
+          </div>
+          {!rows.length ? (
             <div className="admin-empty">
               <h2>No auction sessions</h2>
-              <p>No sessions were found on this page.</p>
+              <p>
+                {statusFilter
+                  ? 'No sessions match this status on the current page.'
+                  : 'No sessions were found on this page.'}
+              </p>
             </div>
           ) : (
             <div
@@ -149,7 +195,7 @@ export default function AdminSessionsTab() {
                   </tr>
                 </thead>
                 <tbody>
-                  {result.data.map((s) => (
+                  {rows.map((s) => (
                     <tr key={s.sessionId}>
                       <td>
                         <strong>#{s.sessionId}</strong>

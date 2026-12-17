@@ -81,7 +81,7 @@ export function App() {
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/bidder" element={<BidderDashboard />} />
       <Route path="/seller" element={<SellerDashboard />} />
-      <Route path="/admin" element={<AdminDashboard />} />
+      <Route path="/admin/*" element={<AdminDashboard />} />
       <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

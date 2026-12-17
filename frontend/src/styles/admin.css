@@ -279,3 +279,38 @@
     flex-wrap: wrap;
   }
 }
+/* Admin workspace — clean neutral surfaces */
+
+.admin-workspace {
+  --admin-paper: #ffff;
+  --admin-muted: #ffff;
+  --admin-border: #dce1e6;
+
+  background: #ffffff;
+}
+
+.app-shell:has(.admin-workspace),
+.app-main:has(.admin-workspace) {
+  background: #ffffff;
+}
+
+.admin-workspace .admin-content,
+.admin-workspace .modal-card {
+  background: #ffffff;
+}
+
+.admin-workspace .admin-nav-item.is-active {
+  background: #e8edf3;
+}
+
+.admin-workspace .admin-nav-item:hover:not(.is-active) {
+  background: #eef0f3;
+}
+
+.admin-workspace .admin-table tbody tr:hover {
+  background: #f8f9fb;
+}
+
+.admin-workspace .ag-hub-stat a {
+  color: var(--admin-navy);
+}

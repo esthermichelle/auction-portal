@@ -1,10 +1,17 @@
 import React, { useState } from 'react';
 import { dateText, amount, label, typeText } from './sessionDisplay.js';
 import SessionActionDialog, { actions } from './SessionActionDialog.jsx';
+import AdminDeposits from './AdminDeposits.jsx';
+import AdminListingInspection from './AdminListingInspection.jsx';
 
 export default function AdminSessionDetails({ session: s, onComplete }) {
   const [action, setAction] = useState(null);
+  const [inspection, setInspection] = useState(null);
+  const [showDeposits, setShowDeposits] = useState(false);
   const listings = s.listings ?? [];
+  const canInspectBids = !['DRAFT', 'PENDING_APPROVAL'].includes(
+    s.sessionStatus,
+  );
   const active = Date.parse(s.endTime) > Date.now();
   const pending = s.sessionStatus === 'PENDING_APPROVAL';
   const canApprove =
@@ -71,6 +78,7 @@ export default function AdminSessionDetails({ session: s, onComplete }) {
                   'Winner',
                   'Winning price',
                   'Approval',
+                  'Inspect',
                 ].map((h) => (
                   <th scope="col" key={h}>
                     {h}
@@ -93,6 +101,41 @@ export default function AdminSessionDetails({ session: s, onComplete }) {
                   <td>{l.winnerBidderId ? '#' + l.winnerBidderId : '—'}</td>
                   <td>{amount(l.winningPrice)}</td>
                   <td>{label(l.approvalStatus)}</td>
+                  <td>
+                    <div className="as-listing-actions">
+                      {canInspectBids && (
+                        <button
+                          type="button"
+                          className="admin-secondary-button"
+                          aria-label={`Bid history for listing #${l.listingId}`}
+                          onClick={() =>
+                            setInspection({
+                              listingId: l.listingId,
+                              kind: 'bids',
+                            })
+                          }
+                        >
+                          Bids
+                        </button>
+                      )}
+                      {l.listingStatus === 'PAID' && (
+                        <button
+                          type="button"
+                          className="admin-secondary-button"
+                          aria-label={`Release pass for listing #${l.listingId}`}
+                          onClick={() =>
+                            setInspection({
+                              listingId: l.listingId,
+                              kind: 'pass',
+                            })
+                          }
+                        >
+                          Release pass
+                        </button>
+                      )}
+                      {!canInspectBids && l.listingStatus !== 'PAID' && '—'}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -119,6 +162,25 @@ export default function AdminSessionDetails({ session: s, onComplete }) {
           </div>
           <div className="as-cancel">{button('cancel')}</div>
         </>
+      )}
+      <section className="as-deposit-section">
+        <h2>Deposits and refunds</h2>
+        <button
+          type="button"
+          className="admin-secondary-button"
+          aria-expanded={showDeposits}
+          onClick={() => setShowDeposits((v) => !v)}
+        >
+          {showDeposits ? 'Hide deposit register' : 'View deposit register'}
+        </button>
+        {showDeposits && <AdminDeposits sessionId={s.sessionId} />}
+      </section>
+      {inspection && (
+        <AdminListingInspection
+          key={`${inspection.listingId}:${inspection.kind}`}
+          {...inspection}
+          onClose={() => setInspection(null)}
+        />
       )}
       {action && (
         <SessionActionDialog

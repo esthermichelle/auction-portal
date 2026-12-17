@@ -1,0 +1,26 @@
+.admin-sessions .modal-card:has(.as-inspection) {
+  width: min(100%, 46rem);
+}
+.admin-sessions .as-inspection-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.admin-sessions .as-bid-table .admin-table {
+  min-width: 400px;
+}
+.admin-sessions .as-listing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.admin-sessions .as-listing-actions button {
+  white-space: nowrap;
+}
+.admin-sessions .as-verify-pass {
+  border-top: 1px solid var(--admin-border);
+  padding-top: 1rem;
+  margin-top: 1rem;
+}
