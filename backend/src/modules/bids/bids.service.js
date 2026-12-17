@@ -1,6 +1,7 @@
 import { withTransaction } from '../../db/pool.js';
 import { AppError } from '../../errors/AppError.js';
 import { buildPaginationMeta, DEFAULT_PAGE, DEFAULT_LIMIT } from '../../utils/common.schema.js';
+import { publishBidPlaced } from '../../realtime/realtime.events.js';
 import { checkEligibility } from '../participations/participations.service.js';
 import { placeBidSchema } from './bids.schema.js';
 import * as repository from './bids.repository.js';
@@ -34,8 +35,9 @@ export async function placeBid(bidderId, listingId, data) {
   if (!parsed.success) throw new AppError(400, 'Invalid bid amount or confirmation');
   const { bidAmount, confirmSelfOutbid } = parsed.data;
 
+  let sessionId;
   try {
-    return await withTransaction(async (client) => {
+    const bid = await withTransaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
       await client.query("SET LOCAL lock_timeout = '5s'");
       await client.query("SET LOCAL statement_timeout = '10s'");
@@ -74,8 +76,12 @@ export async function placeBid(bidderId, listingId, data) {
 
       const bid = await repository.insertBid({ listingId, bidderId, bidAmount }, client);
       if (!bid) throw new AppError(409, 'Auction is not accepting bids');
+      sessionId = context.sessionId;
       return bid;
     });
+    // After COMMIT only; publishing never throws.
+    publishBidPlaced({ sessionId, ...bid });
+    return bid;
   } catch (error) {
     throw mapBidError(error);
   }

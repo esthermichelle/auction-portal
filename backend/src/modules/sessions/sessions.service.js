@@ -14,6 +14,24 @@ import {
 } from '../../utils/common.schema.js';
 import { insertSessionAuditLog } from '../audit/audit.service.js';
 import * as repository from './sessions.repository.js';
+import { publishSessionUpdated } from '../../realtime/realtime.events.js';
+
+// Live updates (Phase 8): chained after withTransaction, so they only fire
+// once the change has committed.
+function publishCommittedSession(session) {
+  publishSessionUpdated(session);
+  return session;
+}
+
+function publishOpenedSessions(sessionIds) {
+  for (const sessionId of sessionIds) {
+    publishSessionUpdated({
+      sessionId,
+      sessionStatus: SESSION_STATUSES.LIVE,
+    });
+  }
+  return sessionIds;
+}
 
 const MONITORABLE_SESSION_STATUSES = [
   SESSION_STATUSES.SCHEDULED,
@@ -498,7 +516,7 @@ export async function suspendAuctionSession(adminId, sessionId, reason) {
       client,
     );
     return updated;
-  });
+  }).then(publishCommittedSession);
 }
 
 export async function resumeAuctionSession(
@@ -553,7 +571,7 @@ export async function resumeAuctionSession(
       client,
     );
     return updated;
-  });
+  }).then(publishCommittedSession);
 }
 
 export async function extendAuctionSession(
@@ -602,7 +620,7 @@ export async function extendAuctionSession(
       client,
     );
     return updated;
-  });
+  }).then(publishCommittedSession);
 }
 
 export async function cancelAuctionSession(adminId, sessionId, reason) {
@@ -654,7 +672,7 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
       client,
     );
     return updated;
-  });
+  }).then(publishCommittedSession);
 }
 
 // Exported for Phase 7; not wired to a background worker in this PR.
@@ -681,7 +699,7 @@ export async function openDueSessions() {
       );
     }
     return sessionIds;
-  });
+  }).then(publishOpenedSessions);
 }
 
 // for Phase 7 SYSTEM jobs; closes one ended LIVE session atomically.
@@ -769,5 +787,5 @@ export async function closeSession(
     );
 
     return updated;
-  });
+  }).then(publishCommittedSession);
 }
