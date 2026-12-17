@@ -157,8 +157,8 @@ to `/unauthorized`. The shared `Layout` shows role-based navigation (admins
 also get **Audit Logs**), the signed-in email/role, status banners, and an
 accessible logout confirmation (native `<dialog>` with focus management).
 
-The bidder home is the full **Bidder Dashboard** (see below); seller and
-admin home pages are placeholders for later issues.
+The bidder home is the full **Bidder Dashboard** and the seller home is the
+**Seller Dashboard**. The admin home remains a placeholder.
 
 ## Bidder dashboard (`/bidder`)
 
@@ -240,6 +240,19 @@ go through the verified routes above immediately; wins, payments,
 release passes, and deposits fail with `ApiNotImplementedError` until
 the backend modules are merged — no frontend change is required beyond
 removing the not-implemented handling if desired.
+
+## Seller dashboard (`/seller`)
+
+The seller route is guarded for `SELLER` accounts. It provides inventory lot
+management, draft session and listing management, closed-session winner
+approval decisions, and paid-lot release pass issuance and verification. The
+live adapter uses the backend storage-site, government-body, lot, managed
+session, listing, and release-pass routes documented by those API modules.
+
+For local demonstrations only, set `VITE_SELLER_MOCK=true` in
+`frontend/.env.local`. The mock runs only in Vite development, uses in-memory
+Egyptian auction fixtures, and resets on refresh. The persistent demo banner
+identifies simulated records. Unset the flag to use the live API adapter.
 
 ## Audit logs (admin)
 
