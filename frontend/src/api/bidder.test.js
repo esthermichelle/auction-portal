@@ -354,6 +354,47 @@ describe('mock bidder API adapter', () => {
     );
   });
 
+  it('recognizes the initially registered session in participation and bidding', async () => {
+    const { fetchSessionParticipation } = await import('./bidder.js');
+    const participation = await fetchSessionParticipation('SES-2026-014');
+    expect(participation).toMatchObject({ sessionId: 'SES-2026-014', status: 'REGISTERED', refundStatus: 'HELD' });
+    expect(await fetchSessionParticipation('SES-2026-019')).toBeNull();
+    // Bidding on already-registered session works without re-registering;
+    // LOT-401 has 7 existing bids -> 8 after one more.
+    const result = await placeBid('SES-2026-014', 'LIST-401', 550000, verifiedBidder);
+    expect(result.bidCount).toBe(8);
+    const sessions = await fetchAuctionSessions({ search: 'Ministry of Finance' });
+    expect(sessions[0].items.find((i) => i.itemId === 'LOT-401').bidCount).toBe(8);
+  });
+
+  it('rejects silent self-outbid and allows explicitly confirmed self-outbid (LOT-402)', async () => {
+    await expect(placeBid('SES-2026-014', 'LIST-402', 680000, verifiedBidder)).rejects.toThrow(/Confirm before raising/);
+    await expect(
+      placeBid('SES-2026-014', 'LIST-402', 680000, verifiedBidder, { confirmSelfOutbid: true }),
+    ).resolves.toMatchObject({ bidAmount: 680000, bidCount: 5 });
+  });
+
+  it('rejects paying an already-paid win and clones returned wins', async () => {
+    const { mockBidderApi } = await import('./bidderMock.js');
+    const win = (await fetchMyWins()).find((w) => w.sellerApproval === 'APPROVED');
+    await mockBidderApi.payForWin(win.winId, { channel: 'CARD' });
+    await expect(mockBidderApi.payForWin(win.winId, { channel: 'CARD' })).rejects.toThrow(/already been paid/);
+    const wins1 = await fetchMyWins();
+    wins1[0].winningBid = 1;
+    const wins2 = await fetchMyWins();
+    expect(wins2[0].winningBid).not.toBe(1);
+  });
+
+  it('resetBidderMock restores initial fixtures', async () => {
+    await registerForSession('SES-2026-019', verifiedBidder);
+    resetBidderMock();
+    const sessions = await fetchAuctionSessions();
+    expect(sessions.find((s) => s.sessionId === 'SES-2026-019').registered).toBe(false);
+    expect(sessions.find((s) => s.sessionId === 'SES-2026-014').registered).toBe(true);
+    expect(sessions.find((s) => s.sessionId === 'SES-2026-014').items[0].bidCount).toBe(7);
+    expect((await fetchMyDeposits()).length).toBe(4);
+  });
+
   it('simulates payment for an approved win', async () => {
     const { mockBidderApi } = await import('./bidderMock.js');
     const win = (await fetchMyWins()).find((w) => w.sellerApproval === 'APPROVED');

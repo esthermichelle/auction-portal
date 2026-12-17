@@ -230,20 +230,22 @@ const sampleReleasePasses = [
   },
 ];
 
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
 // Mutable in-memory state. All reads return clones; nothing is persisted.
+// State is cloned from the static fixtures so demo mutations never change
+// the fixture objects themselves (reset restores the exact fixtures).
 const state = {
-  sessions: sampleSessions,
-  deposits: sampleDeposits,
-  wins: sampleWins,
-  releasePasses: sampleReleasePasses,
+  sessions: clone(sampleSessions),
+  deposits: clone(sampleDeposits),
+  wins: clone(sampleWins),
+  releasePasses: clone(sampleReleasePasses),
   registrations: {}, // sessionId -> { sessionId, userId }
   userRegistrations: {}, // userId -> [sessionId]
   bidHistory: {}, // listingId -> [ { amount, bidderLabel } ]
 };
-
-function clone(value) {
-  return JSON.parse(JSON.stringify(value));
-}
 
 function findSession(sessionId) {
   return state.sessions.find((s) => s.sessionId === sessionId) || null;
@@ -274,7 +276,11 @@ function ensureEligible(user, session) {
 
 function isUserRegisteredForSession(user, sessionId) {
   const userId = String(user?.userId ?? user?.username ?? 'unknown');
-  return (state.userRegistrations[userId] || []).includes(sessionId);
+  if ((state.userRegistrations[userId] || []).includes(sessionId)) return true;
+  if (state.registrations[sessionId]) return true;
+  // SES-2026-014 is seeded as already registered for the demo user.
+  const session = findSession(sessionId);
+  return Boolean(session?.registered);
 }
 
 // ---------------------------------------------------------------------------
@@ -310,14 +316,33 @@ export const mockBidderApi = {
   },
 
   async fetchSessionParticipation(sessionId) {
+    const session = findSession(sessionId);
     const registration = state.registrations[sessionId] || null;
-    if (!registration) return null;
+    if (!registration && !session?.registered) {
+      return null;
+    }
     return {
       sessionId,
       status: 'REGISTERED',
-      userId: registration.userId,
-      refundStatus: findSession(sessionId)?.depositStatus || null,
+      userId: registration?.userId ?? 'demo-user',
+      refundStatus: session?.depositStatus || null,
     };
+  },
+
+  async fetchMyParticipations() {
+    const result = [];
+    for (const session of state.sessions) {
+      const registration = state.registrations[session.sessionId] || null;
+      if (!registration && !session.registered) continue;
+      result.push({
+        sessionId: session.sessionId,
+        status: 'REGISTERED',
+        userId: registration?.userId ?? 'demo-user',
+        refundStatus: session.depositStatus || null,
+        depositStatus: session.depositStatus || null,
+      });
+    }
+    return clone(result);
   },
 
   async registerForSession(sessionId, user) {
@@ -380,9 +405,14 @@ export const mockBidderApi = {
     // Validate the amount (minimum, numeric) before touching state.
     const validation = validateBidAmount(listing, Number(amount));
     if (!validation.valid) throw new Error(validation.error);
+    const bidderLabel = String(user.username ?? user.userId ?? 'Bidder');
     if (options?.confirmSelfOutbid !== true) {
       const current = listing.highestBidderLabel;
-      if (current && String(current) === String(user.username ?? user.userId ?? '')) {
+      if (
+        listing.isUserHighest ||
+        current === 'You' ||
+        (current && String(current) === bidderLabel)
+      ) {
         throw new Error('Confirm before raising your own highest bid.');
       }
     }
@@ -398,7 +428,7 @@ export const mockBidderApi = {
       listing.highestBid = nextBid;
       listing.highestBidderLabel = user.username ?? user.userId ?? 'Bidder';
     }
-    listing.bidCount = (state.bidHistory[String(listing.listingId)] || []).length;
+    listing.bidCount = (Number(listing.bidCount) || 0) + 1;
     listing.isUserHighest = Boolean(listing.highestBidderLabel) &&
       String(listing.highestBidderLabel) === String(user.username ?? user.userId ?? '');
     return {
@@ -436,13 +466,17 @@ export const mockBidderApi = {
         });
       }
     }
-    // Keep sample wins (the demo bidder already won two lots).
-    return [...state.wins, ...wins];
+    // Keep sample wins (the demo bidder already won two lots). Clone so
+    // callers cannot mutate mock state through the returned objects.
+    return clone([...state.wins, ...wins]);
   },
 
   async payForWin(winId, paymentDetails) {
     const win = state.wins.find((w) => w.winId === winId);
     if (!win) throw new Error(`Win ${winId} not found.`);
+    if (win.paymentStatus === 'PAID') {
+      throw new Error('This win has already been paid.');
+    }
     if (win.sellerApproval !== 'APPROVED') {
       throw new Error('The seller has not approved this win yet.');
     }
