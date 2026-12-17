@@ -1,0 +1,337 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ApiNotImplementedError,
+  evaluateBidderEligibility,
+  fetchAuctionSessions,
+  fetchMyDeposits,
+  fetchMyWins,
+  fetchMyReleasePasses,
+  minimumNextBid,
+  normalizeSession,
+  placeBid,
+  registerForSession,
+  sessionDisplayStatus,
+  validateBidAmount,
+} from './bidder.js';
+import { resetBidderMock } from './bidderMock.js';
+
+const verifiedBidder = {
+  userId: '1',
+  email: 'bidder@example.com',
+  username: 'bidder_one',
+  userRole: 'BIDDER',
+  accountStatus: 'ACTIVE',
+  verificationStatus: 'VERIFIED',
+  bidderType: 'INDIVIDUAL',
+};
+
+function userWith(overrides) {
+  return { ...verifiedBidder, ...overrides };
+}
+
+function jsonResponse(body, status = 200) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    json: async () => body,
+  };
+}
+
+beforeEach(() => {
+  vi.stubEnv('VITE_BIDDER_MOCK', 'true');
+  resetBidderMock();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe('evaluateBidderEligibility', () => {
+  it('fails when there is no user', () => {
+    const result = evaluateBidderEligibility(null);
+    expect(result.eligible).toBe(false);
+    expect(result.checks[0].key).toBe('auth');
+    expect(result.checks[0].passed).toBe(false);
+  });
+
+  it('fails for a non-bidder role', () => {
+    const result = evaluateBidderEligibility(userWith({ userRole: 'SELLER' }));
+    expect(result.eligible).toBe(false);
+    expect(result.checks.find((c) => c.key === 'role').passed).toBe(false);
+  });
+
+  it('passes for an ACTIVE verified bidder without a session', () => {
+    const result = evaluateBidderEligibility(verifiedBidder);
+    expect(result.eligible).toBe(true);
+    expect(result.checks.every((c) => c.passed)).toBe(true);
+  });
+
+  it('fails for a DEFAULTED account', () => {
+    const result = evaluateBidderEligibility(
+      userWith({ accountStatus: 'DEFAULTED' }),
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.checks.find((c) => c.key === 'accountStatus').passed).toBe(false);
+  });
+
+  it('fails for PENDING verification', () => {
+    const result = evaluateBidderEligibility(
+      userWith({ verificationStatus: 'PENDING' }),
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.checks.find((c) => c.key === 'verification').passed).toBe(false);
+  });
+
+  it('passes for a VERIFIED bidder', () => {
+    expect(evaluateBidderEligibility(verifiedBidder).eligible).toBe(true);
+  });
+
+  it('fails for REJECTED verification', () => {
+    const result = evaluateBidderEligibility(
+      userWith({ verificationStatus: 'REJECTED' }),
+    );
+    expect(result.eligible).toBe(false);
+  });
+
+  it('fails for EXPIRED verification', () => {
+    const result = evaluateBidderEligibility(
+      userWith({ verificationStatus: 'EXPIRED' }),
+    );
+    expect(result.eligible).toBe(false);
+  });
+
+  it('fails for a dealer with an expired tax card', () => {
+    const result = evaluateBidderEligibility(
+      userWith({ bidderType: 'DEALER', taxCardExpiryDate: '2020-01-01' }),
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.checks.find((c) => c.key === 'taxCard').passed).toBe(false);
+  });
+
+  it('passes for a dealer with a valid tax card', () => {
+    const result = evaluateBidderEligibility(
+      userWith({ bidderType: 'DEALER', taxCardExpiryDate: '2030-01-01' }),
+    );
+    expect(result.eligible).toBe(true);
+    expect(result.checks.find((c) => c.key === 'taxCard').passed).toBe(true);
+  });
+
+  it('fails when the session restricts bidder types', () => {
+    const result = evaluateBidderEligibility(verifiedBidder, {
+      status: 'OPEN',
+      allowedBidderTypes: ['DEALER'],
+    });
+    expect(result.eligible).toBe(false);
+    expect(result.checks.find((c) => c.key === 'bidderType').passed).toBe(false);
+  });
+
+  it('fails for a non-joinable session', () => {
+    const result = evaluateBidderEligibility(verifiedBidder, {
+      status: 'CLOSED',
+      allowedBidderTypes: ['INDIVIDUAL'],
+    });
+    expect(result.eligible).toBe(false);
+    expect(result.checks.find((c) => c.key === 'sessionStatus').passed).toBe(false);
+  });
+});
+
+describe('session status mapping and bid validation', () => {
+  it('maps SCHEDULED to UPCOMING', () => {
+    expect(sessionDisplayStatus('SCHEDULED')).toBe('UPCOMING');
+  });
+  it('maps LIVE to OPEN', () => {
+    expect(sessionDisplayStatus('LIVE')).toBe('OPEN');
+  });
+  it('keeps CLOSED', () => {
+    expect(sessionDisplayStatus('CLOSED')).toBe('CLOSED');
+  });
+
+  it('computes the minimum valid next bid above the current highest bid', () => {
+    expect(
+      minimumNextBid({ startingPrice: 480000, minBidIncrement: 10000, highestBid: 540000 }),
+    ).toBe(550000);
+  });
+
+  it('allows the starting price as the minimum when no bids exist', () => {
+    expect(
+      minimumNextBid({ startingPrice: 1200000, minBidIncrement: 50000, highestBid: 0 }),
+    ).toBe(1200000);
+  });
+
+  it('rejects a bid below the minimum', () => {
+    const result = validateBidAmount(
+      { startingPrice: 480000, minBidIncrement: 10000, highestBid: 540000 },
+      540000,
+    );
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('550,000');
+  });
+
+  it('accepts a bid at or above the minimum', () => {
+    const result = validateBidAmount(
+      { startingPrice: 480000, minBidIncrement: 10000, highestBid: 540000 },
+      550000,
+    );
+    expect(result.valid).toBe(true);
+  });
+});
+
+describe('normalizeSession', () => {
+  it('maps a live backend session payload to the UI model', () => {
+    const raw = {
+      sessionId: 1,
+      startTime: '2026-12-01T00:00:00Z',
+      endTime: '2026-12-20T16:00:00Z',
+      sessionStatus: 'SCHEDULED',
+      depositAmount: 5000,
+      sessionType: 'SINGLE_VEHICLES',
+      sellerId: 1,
+      listings: [
+        {
+          listingId: 10,
+          lotId: 5,
+          startingPrice: '1000',
+          minBidIncrement: '100',
+          listingStatus: 'SCHEDULED',
+        },
+      ],
+    };
+    const session = normalizeSession(raw);
+    expect(session.status).toBe('UPCOMING');
+    expect(session.depositRequired).toBe(5000);
+    expect(session.items[0].listingId).toBe('10');
+    expect(session.items[0].itemId).toBe('10');
+  });
+});
+
+describe('mock bidder API adapter', () => {
+  it('fetches mock sessions and applies search/status filters', async () => {
+    const all = await fetchAuctionSessions();
+    expect(all.length).toBe(3);
+
+    const searched = await fetchAuctionSessions({ search: 'Customs' });
+    expect(searched.length).toBe(1);
+    expect(searched[0].sessionId).toBe('SES-2026-019');
+
+    const openOnly = await fetchAuctionSessions({ status: 'OPEN' });
+    expect(openOnly.length).toBe(2);
+    expect(openOnly.every((s) => s.status === 'OPEN')).toBe(true);
+  });
+
+  it('registers for a session and creates a HELD deposit', async () => {
+    const result = await registerForSession('SES-2026-019', verifiedBidder);
+    expect(result.status).toBe('REGISTERED');
+
+    const deposits = await fetchMyDeposits();
+    // The new deposit is appended after the four sample deposits.
+    const created = deposits[deposits.length - 1];
+    expect(created).toBeDefined();
+    expect(created.sessionId).toBe('SES-2026-019');
+    expect(created.status).toBe('HELD');
+
+    const sessions = await fetchAuctionSessions({ search: 'Alexandria' });
+    expect(sessions[0].registered).toBe(true);
+    expect(sessions[0].depositStatus).toBe('HELD');
+  });
+
+  it('rejects bids below the minimum', async () => {
+    await registerForSession('SES-2026-019', verifiedBidder);
+    const sessions = await fetchAuctionSessions({ search: 'Alexandria' });
+    const listing = sessions[0].items[0];
+    await expect(
+      placeBid('SES-2026-019', listing.listingId, 100, verifiedBidder),
+    ).rejects.toThrow();
+  });
+
+  it('places a valid bid and updates the mock state', async () => {
+    await registerForSession('SES-2026-019', verifiedBidder);
+    const sessions = await fetchAuctionSessions({ search: 'Alexandria' });
+    const listing = sessions[0].items.find((i) => i.itemId === 'LOT-512');
+    const result = await placeBid(
+      'SES-2026-019',
+      listing.listingId,
+      1200000,
+      verifiedBidder,
+    );
+    expect(result.bidAmount).toBe(1200000);
+    const updated = (await fetchAuctionSessions({ search: 'Alexandria' }))[0]
+      .items.find((i) => i.itemId === 'LOT-512');
+    expect(updated.highestBid).toBe(1200000);
+    expect(updated.bidCount).toBe(1);
+  });
+
+  it('returns sample wins, release passes and deposits', async () => {
+    const wins = await fetchMyWins();
+    expect(wins.length).toBeGreaterThanOrEqual(2);
+    const passes = await fetchMyReleasePasses();
+    expect(passes.length).toBe(2);
+    const deposits = await fetchMyDeposits();
+    expect(deposits.length).toBe(4);
+    expect(deposits.map((d) => d.status)).toEqual(
+      expect.arrayContaining(['HELD', 'ELIGIBLE', 'REFUNDED', 'FORFEITED']),
+    );
+  });
+
+  it('simulates payment for an approved win', async () => {
+    const { mockBidderApi } = await import('./bidderMock.js');
+    const win = (await fetchMyWins()).find((w) => w.sellerApproval === 'APPROVED');
+    expect(win).toBeDefined();
+    const result = await mockBidderApi.payForWin(win.winId, { channel: 'CARD' });
+    expect(result.paymentStatus).toBe('PAID');
+  });
+});
+
+describe('live API adapter (mock disabled)', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_BIDDER_MOCK', 'false');
+  });
+
+  it('reports missing bidder endpoints as not implemented', async () => {
+    await expect(fetchMyWins()).rejects.toBeInstanceOf(ApiNotImplementedError);
+    await expect(fetchMyReleasePasses()).rejects.toBeInstanceOf(ApiNotImplementedError);
+    await expect(fetchMyDeposits()).rejects.toBeInstanceOf(ApiNotImplementedError);
+  });
+
+  it('fetches sessions through the shared apiRequest', async () => {
+    const rawSession = {
+      sessionId: 1,
+      startTime: '2026-12-01T00:00:00Z',
+      endTime: '2026-12-20T16:00:00Z',
+      sessionStatus: 'SCHEDULED',
+      depositAmount: 5000,
+      sessionType: 'SINGLE_VEHICLES',
+      sellerId: 1,
+      listings: [],
+    };
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [rawSession] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const sessions = await fetchAuctionSessions();
+    expect(sessions.length).toBe(1);
+    expect(sessions[0].status).toBe('UPCOMING');
+    expect(fetchMock).toHaveBeenCalled();
+    const call = fetchMock.mock.calls[0];
+    expect(String(call[0])).toContain('/api/sessions');
+    expect(call[1].credentials).toBe('include');
+  });
+
+  it('registers through POST /api/sessions/:sessionId/register', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+    await registerForSession('SES-1', verifiedBidder);
+    const call = fetchMock.mock.calls[0];
+    expect(String(call[0])).toContain('/api/sessions/SES-1/register');
+    expect(call[1].method).toBe('POST');
+  });
+
+  it('places bids through POST /api/listings/:listingId/bids', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+    await placeBid('SES-1', '10', 1500, verifiedBidder);
+    const call = fetchMock.mock.calls[0];
+    expect(String(call[0])).toContain('/api/listings/10/bids');
+    expect(call[1].method).toBe('POST');
+    expect(JSON.parse(call[1].body)).toEqual({ bidAmount: 1500 });
+  });
+});
