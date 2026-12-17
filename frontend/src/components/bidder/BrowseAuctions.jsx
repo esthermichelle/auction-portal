@@ -146,7 +146,7 @@ export function BrowseAuctions({
                     type="button"
                     className="btn btn--gold"
                     disabled={!eligibleToRegister}
-                    onClick={() => onRegisterRequest?.(session)}
+                    onClick={() => onRegisterRequest?.(session.sessionId)}
                   >
                     Register for this session
                   </button>

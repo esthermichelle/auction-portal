@@ -25,6 +25,10 @@ export function resolveEligibilityUser(user) {
   return { ...user, verificationStatus: 'VERIFIED', mockVerificationOverride: true };
 }
 
+// Persistent demo-mode banner text shown whenever mock mode is active.
+export const DEMO_MODE_BANNER =
+  'DEMO MODE — Auctions, bids, payments and release passes are simulated. No real transactions are made.';
+
 // ---------------------------------------------------------------------------
 // Error type for endpoints the real backend has not implemented yet.
 // ---------------------------------------------------------------------------
@@ -278,14 +282,20 @@ export function minimumNextBid(listing) {
   const startingPrice = toNumber(listing?.startingPrice ?? listing?.starting_price, 0);
   const increment = toNumber(listing?.minBidIncrement ?? listing?.min_bid_increment, 0);
   const current = toNumber(listing?.highestBid ?? listing?.highest_bid, 0);
-  const base = current > 0 ? current : startingPrice;
-  if (!(base > 0) || !(increment > 0)) {
-    return Math.max(base, startingPrice);
+  const base = Math.max(startingPrice, current);
+  let min = base;
+  if (current > 0) {
+    // A next bid must be strictly greater than the current highest bid.
+    min = Math.max(min, current + 1);
   }
-  // The next bid must be strictly greater than the current highest bid and
-  // must stay on an increment boundary.
-  const next = Math.ceil((base + increment) / increment) * increment;
-  return Math.max(next, base + increment);
+  if (increment > 0) {
+    // Keep the bid on an increment boundary.
+    min = Math.ceil(min / increment) * increment;
+    if (current > 0 && min <= current) {
+      min = Math.ceil((current + 1) / increment) * increment;
+    }
+  }
+  return min;
 }
 
 export function validateBidAmount(listing, amount) {
@@ -307,6 +317,15 @@ export function validateBidAmount(listing, amount) {
 // ---------------------------------------------------------------------------
 
 async function loadMockApi() {
+  // The mock adapter is development-only. In production builds
+  // import.meta.env.DEV is statically replaced with `false`, so this branch —
+  // and the dynamic import of bidderMock.js with it — is removed by the
+  // bundler and no mock code ships in the production bundle.
+  if (!import.meta.env.DEV) {
+    throw new ApiNotImplementedError(
+      'Mock mode is disabled in production builds.',
+    );
+  }
   const mod = await import('./bidderMock.js');
   return mod.mockBidderApi;
 }

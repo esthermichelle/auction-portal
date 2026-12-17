@@ -5,13 +5,15 @@
 // reset when the page reloads.
 
 import {
+  DEMO_MODE_BANNER,
   evaluateBidderEligibility,
   resolveEligibilityUser,
   validateBidAmount,
 } from './bidder.js';
 
-export const DEMO_MODE_BANNER =
-  'DEMO MODE — Auctions, bids, payments and release passes are simulated. No real transactions are made.';
+// Re-exported for backwards compatibility; the canonical value lives in
+// bidder.js so the dashboard can import it without pulling in mock code.
+export { DEMO_MODE_BANNER };
 
 const now = () => new Date().toISOString();
 
