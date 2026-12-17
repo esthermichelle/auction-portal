@@ -9,7 +9,6 @@ function formatAmount(value) {
 export function BidModal({
   open,
   onClose,
-  session,
   listing,
   onSubmit,
   submitting,
@@ -17,6 +16,7 @@ export function BidModal({
 }) {
   const [amount, setAmount] = useState('');
   const [localError, setLocalError] = useState('');
+  const [confirmSelfOutbid, setConfirmSelfOutbid] = useState(false);
 
   if (!open || !listing) return null;
 
@@ -24,6 +24,7 @@ export function BidModal({
   const currentHighest = listing.highestBid || 0;
   const minIncrement = listing.minBidIncrement || 0;
   const minNext = minimumNextBid(listing);
+  const isSelfOutbid = listing.isUserHighest === true;
 
   function handleSubmit(event) {
     event.preventDefault();
@@ -33,8 +34,16 @@ export function BidModal({
       setLocalError(validation.error);
       return;
     }
+    if (isSelfOutbid && !confirmSelfOutbid) {
+      setLocalError('Confirm that you want to raise your own highest bid.');
+      return;
+    }
     setLocalError('');
-    if (typeof onSubmit === 'function') onSubmit(value);
+    if (typeof onSubmit === 'function') {
+      onSubmit(value, {
+        confirmSelfOutbid: Boolean(isSelfOutbid && confirmSelfOutbid),
+      });
+    }
   }
 
   function quickSet(value) {
@@ -46,6 +55,7 @@ export function BidModal({
     <ModalFrame
       open={open}
       onClose={onClose}
+      dismissible={!submitting}
       labelledBy="bid-modal-title"
     >
       <h2 id="bid-modal-title">Place bid</h2>
@@ -79,35 +89,51 @@ export function BidModal({
             min="0"
             step="any"
             value={amount}
+            disabled={submitting}
             onChange={(event) => {
               setAmount(event.target.value);
               setLocalError('');
             }}
           />
         </label>
-        <div className="filter-bar">
-          <button
-            type="button"
-            className="btn btn--outline btn--sm"
-            onClick={() => quickSet(minNext)}
-          >
-            Min ({formatAmount(minNext)})
-          </button>
-          <button
-            type="button"
-            className="btn btn--outline btn--sm"
-            onClick={() => quickSet(minNext + minIncrement)}
-          >
-            Min + increment
-          </button>
-          <button
-            type="button"
-            className="btn btn--outline btn--sm"
-            onClick={() => quickSet(minNext + minIncrement * 2)}
-          >
-            Min + 2 increments
-          </button>
-        </div>
+        {isSelfOutbid ? (
+          <label className="bid-modal__self-outbid-confirm">
+            <input
+              type="checkbox"
+              checked={confirmSelfOutbid}
+              onChange={(event) => setConfirmSelfOutbid(event.target.checked)}
+            />
+            I understand that I am increasing my own highest bid.
+          </label>
+        ) : null}
+        {minIncrement > 0 ? (
+          <div className="filter-bar">
+            <button
+              type="button"
+              className="btn btn--outline btn--sm"
+              disabled={submitting}
+              onClick={() => quickSet(minNext)}
+            >
+              Min ({formatAmount(minNext)})
+            </button>
+            <button
+              type="button"
+              className="btn btn--outline btn--sm"
+              disabled={submitting}
+              onClick={() => quickSet(minNext + minIncrement)}
+            >
+              Min + increment
+            </button>
+            <button
+              type="button"
+              className="btn btn--outline btn--sm"
+              disabled={submitting}
+              onClick={() => quickSet(minNext + minIncrement * 2)}
+            >
+              Min + 2 increments
+            </button>
+          </div>
+        ) : null}
         {localError ? (
           <p className="alert alert--error" role="alert">
             {localError}
@@ -119,6 +145,14 @@ export function BidModal({
           </p>
         ) : null}
         <div className="modal-actions">
+          <button
+            type="button"
+            className="btn btn--outline"
+            onClick={onClose}
+            disabled={submitting}
+          >
+            Cancel
+          </button>
           <button
             type="submit"
             className="btn btn--primary"

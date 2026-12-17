@@ -266,21 +266,35 @@ export function BidderDashboardPage() {
     }
   }
 
-  async function handleBidSubmit(amount) {
+  function closeRegistrationModal() {
+    if (registrationSubmitting) return;
+    setRegistrationSessionId(null);
+    setRegistrationError('');
+  }
+
+  function closeBidModal() {
+    if (bidSubmitting) return;
+    setBidRequest(null);
+    setBidError('');
+  }
+
+  function closePayModal() {
+    if (paySubmitting) return;
+    setPayRequest(null);
+    setPayError('');
+  }
+
+  async function handleBidSubmit(amount, options = {}) {
     if (!bidTarget?.listing || !user || !bidTarget.session) return;
     setBidSubmitting(true);
     setBidError('');
     try {
-      const isSelfOutbid =
-        Boolean(bidTarget.listing.isUserHighest) &&
-        String(bidTarget.listing.highestBidderLabel ?? '') ===
-          String(user.username ?? user.userId ?? '');
       await placeBid(
         bidTarget.session.sessionId,
         bidTarget.listing.listingId,
         amount,
         user,
-        { confirmSelfOutbid: isSelfOutbid },
+        { confirmSelfOutbid: Boolean(options.confirmSelfOutbid) },
       );
       setBidRequest(null);
       setBidError('');
@@ -454,14 +468,20 @@ export function BidderDashboardPage() {
             sessions={sessions}
             loading={sessionsLoading}
             error={sessionsError}
-            search={search}
+            search={searchInput}
             statusFilter={statusFilter}
             onSearchChange={setSearchInput}
             onStatusChange={setStatusFilter}
             eligibilityBySession={eligibilityBySession}
             userEligible={userEligible}
-            onRegisterRequest={setRegistrationSessionId}
-            onBidRequest={(sessionId, listingId) => setBidRequest({ sessionId, listingId })}
+            onRegisterRequest={(sessionId) => {
+              setRegistrationError('');
+              setRegistrationSessionId(sessionId);
+            }}
+            onBidRequest={(sessionId, listingId) => {
+              setBidError('');
+              setBidRequest({ sessionId, listingId });
+            }}
           />
         ) : null}
 
@@ -485,7 +505,7 @@ export function BidderDashboardPage() {
 
       <RegistrationModal
         open={Boolean(registrationTarget)}
-        onClose={() => setRegistrationSessionId(null)}
+        onClose={closeRegistrationModal}
         session={registrationTarget}
         evaluation={registrationTarget ? eligibilityBySession[registrationTarget.sessionId] : null}
         submitting={registrationSubmitting}
@@ -496,8 +516,7 @@ export function BidderDashboardPage() {
       <BidModal
         key={bidRequest ? `${bidRequest.sessionId}-${bidRequest.listingId}` : 'none'}
         open={Boolean(bidTarget?.listing)}
-        onClose={() => setBidRequest(null)}
-        session={bidTarget?.session}
+        onClose={closeBidModal}
         listing={bidTarget?.listing}
         onSubmit={handleBidSubmit}
         submitting={bidSubmitting}
@@ -507,7 +526,7 @@ export function BidderDashboardPage() {
       {payTarget ? (
         <PayModal
           open
-          onClose={() => setPayRequest(null)}
+          onClose={closePayModal}
           win={payTarget}
           onSubmit={handlePaySubmit}
           submitting={paySubmitting}

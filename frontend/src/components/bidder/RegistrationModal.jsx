@@ -11,14 +11,16 @@ export function RegistrationModal({
 }) {
   if (!open || !session) return null;
 
-  const depositLabel = session.depositRequired
-    ? session.depositRequired.toLocaleString('en-US')
-    : '—';
+  const depositLabel =
+    session.depositRequired != null
+      ? Number(session.depositRequired).toLocaleString('en-US')
+      : '—';
 
   return (
     <ModalFrame
       open={open}
       onClose={onClose}
+      dismissible={!submitting}
       labelledBy="registration-modal-title"
     >
       <h2 id="registration-modal-title">Register for session</h2>

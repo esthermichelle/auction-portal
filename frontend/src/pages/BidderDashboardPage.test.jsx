@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BidderDashboardPage } from './BidderDashboardPage.jsx';
 import { AuthContext } from '../context/AuthContext.jsx';
+import { resetBidderMock } from '../api/bidderMock.js';
 
 const user = {
   userId: '1',
@@ -36,6 +37,13 @@ function renderDashboard() {
 
 beforeEach(() => {
   vi.stubEnv('VITE_BIDDER_MOCK', 'true');
+  resetBidderMock();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('BidderDashboardPage', () => {
@@ -114,6 +122,46 @@ describe('BidderDashboardPage', () => {
     // Switch to the deposits tab to confirm the new HELD deposit exists.
     fireEvent.click(screen.getByRole('tab', { name: 'Deposits' }));
     expect(await screen.findByText('DEP-REF-1005')).toBeTruthy();
+  });
+
+  it('keeps every keystroke in the search input while debouncing the query', async () => {
+    renderDashboard();
+    const input = await screen.findByLabelText(/search sessions/i);
+    for (const value of ['C', 'Cu', 'Cus', 'Cust', 'Customs']) {
+      fireEvent.change(input, { target: { value } });
+      expect(input.value).toBe(value);
+    }
+    await waitFor(() => {
+      expect(screen.queryByText('Ministry of Finance — Surplus Government Fleet Vehicles')).toBeNull();
+    });
+    expect(screen.getByText('Alexandria & Port Said Customs — Commercial Machinery Lots')).toBeTruthy();
+    expect(input.value).toBe('Customs');
+  });
+
+  it('disables Place bid for unregistered and upcoming sessions', async () => {
+    renderDashboard();
+    const buttons = await screen.findAllByText('Place bid');
+    // SES-2026-014 (registered, OPEN): enabled. SES-2026-019 (unregistered)
+    // and SES-2026-022 (unregistered, UPCOMING): disabled.
+    expect(buttons[0].disabled).toBe(false);
+    expect(buttons[1].disabled).toBe(false);
+    expect(buttons[2].disabled).toBe(true);
+    expect(buttons[3].disabled).toBe(true);
+    expect(buttons[4].disabled).toBe(true);
+  });
+
+  it('requires explicit confirmation before raising your own highest bid', async () => {
+    renderDashboard();
+    const buttons = await screen.findAllByText('Place bid');
+    fireEvent.click(buttons[1]); // LOT-402, isUserHighest
+    const dialog = await screen.findByRole('dialog');
+    const checkbox = within(dialog).getByLabelText(/increasing my own highest bid/i);
+    fireEvent.change(screen.getByLabelText(/bid amount/i), { target: { value: '680000' } });
+    fireEvent.click(within(dialog).getByText('Submit bid'));
+    expect(await within(dialog).findByText(/Confirm that you want to raise your own highest bid/)).toBeTruthy();
+    fireEvent.click(checkbox);
+    fireEvent.click(within(dialog).getByText('Submit bid'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('opens the bid dialog and rejects a bid below the minimum', async () => {

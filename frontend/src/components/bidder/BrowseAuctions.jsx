@@ -62,6 +62,14 @@ export function BrowseAuctions({
           const evaluation = eligibilityBySession?.[session.sessionId];
           const registered = Boolean(session.registered);
           const eligibleToRegister = Boolean(evaluation?.eligible);
+          const eligibleForSession = evaluation
+            ? Boolean(evaluation.eligible)
+            : Boolean(userEligible);
+          const canBid =
+            eligibleForSession &&
+            userEligible &&
+            registered &&
+            session.status === 'OPEN';
           return (
             <article key={session.sessionId} className="session-card">
               <header className="session-card__header">
@@ -83,8 +91,8 @@ export function BrowseAuctions({
                 <div className="session-card__deposit-box">
                   <span className="deposit-label">Required refundable deposit</span>
                   <span className="deposit-amount">
-                    {session.depositRequired
-                      ? session.depositRequired.toLocaleString('en-US')
+                    {session.depositRequired != null
+                      ? Number(session.depositRequired).toLocaleString('en-US')
                       : '—'}
                   </span>
                   <span className="deposit-label">
@@ -139,7 +147,7 @@ export function BrowseAuctions({
                         type="button"
                         className="btn btn--primary btn--sm"
                         onClick={() => onBidRequest?.(session.sessionId, listing.listingId)}
-                        disabled={!userEligible}
+                        disabled={!canBid}
                       >
                         Place bid
                       </button>
