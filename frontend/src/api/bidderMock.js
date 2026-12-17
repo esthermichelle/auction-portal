@@ -21,14 +21,16 @@ function isoDaysFromNow(days) {
   return new Date(Date.now() + days * 86400000).toISOString();
 }
 
-const sampleSessions = [
+function buildInitialFixtures() {
+  return {
+    sessions: [
   {
     sessionId: 'SES-2026-014',
     title: 'Ministry of Finance — Surplus Government Fleet Vehicles',
     authority: 'General Authority for Government Services (GAGS)',
     location: 'El Katameya Central Depot, New Cairo',
     status: 'OPEN',
-    endsAt: '2026-12-20T16:00:00Z',
+    endsAt: isoDaysFromNow(3),
     depositRequired: 50000,
     allowedBidderTypes: ['INDIVIDUAL', 'DEALER'],
     registered: true,
@@ -70,7 +72,7 @@ const sampleSessions = [
     authority: 'Egyptian Customs Authority',
     location: 'Port Said West Storage Yard',
     status: 'OPEN',
-    endsAt: '2026-12-23T14:00:00Z',
+    endsAt: isoDaysFromNow(6),
     depositRequired: 100000,
     allowedBidderTypes: ['DEALER', 'INDIVIDUAL'],
     registered: false,
@@ -112,7 +114,7 @@ const sampleSessions = [
     authority: 'Ministry of Communications & IT',
     location: 'Badr Logistics Warehouse, Cairo',
     status: 'UPCOMING',
-    endsAt: '2026-12-28T15:00:00Z',
+    endsAt: isoDaysFromNow(11),
     depositRequired: 15000,
     allowedBidderTypes: ['INDIVIDUAL', 'DEALER'],
     registered: false,
@@ -134,17 +136,16 @@ const sampleSessions = [
       },
     ],
   },
-];
-
 // Sample deposits spanning every participation refund status.
-const sampleDeposits = [
+    ],
+    deposits: [
   {
     depositId: 'DEP-1001',
     sessionId: 'SES-2026-014',
     reference: 'DEP-REF-1001',
     amount: 50000,
     status: 'HELD',
-    lastUpdated: '2026-12-01T09:00:00Z',
+    lastUpdated: isoDaysFromNow(-16),
   },
   {
     depositId: 'DEP-1002',
@@ -152,7 +153,7 @@ const sampleDeposits = [
     reference: 'DEP-REF-1002',
     amount: 100000,
     status: 'ELIGIBLE',
-    lastUpdated: '2026-12-02T10:30:00Z',
+    lastUpdated: isoDaysFromNow(-15),
   },
   {
     depositId: 'DEP-1003',
@@ -160,7 +161,7 @@ const sampleDeposits = [
     reference: 'DEP-REF-1003',
     amount: 15000,
     status: 'REFUNDED',
-    lastUpdated: '2026-11-20T08:00:00Z',
+    lastUpdated: isoDaysFromNow(-27),
   },
   {
     depositId: 'DEP-1004',
@@ -168,12 +169,11 @@ const sampleDeposits = [
     reference: 'DEP-REF-1004',
     amount: 50000,
     status: 'FORFEITED',
-    lastUpdated: '2026-11-15T14:45:00Z',
+    lastUpdated: isoDaysFromNow(-32),
   },
-];
-
 // Sample wins (won by the demo bidder).
-const sampleWins = [
+    ],
+    wins: [
   {
     winId: 'WIN-9001',
     listingId: 'LIST-402',
@@ -186,7 +186,7 @@ const sampleWins = [
     balanceDue: 615000,
     sellerApproval: 'PENDING_APPROVAL',
     paymentStatus: 'PENDING',
-    paymentDeadline: '2026-12-25T23:59:59Z',
+    paymentDeadline: isoDaysFromNow(8),
   },
   {
     winId: 'WIN-9002',
@@ -200,35 +200,36 @@ const sampleWins = [
     balanceDue: 490000,
     sellerApproval: 'APPROVED',
     paymentStatus: 'PENDING',
-    paymentDeadline: '2026-12-24T23:59:59Z',
+    paymentDeadline: isoDaysFromNow(7),
   },
-];
-
 // Sample release passes (simulated; never presented as real permits).
-const sampleReleasePasses = [
+    ],
+    releasePasses: [
   {
     passNumber: 1,
     verificationCode: 'DEMO-PASS-0001',
-    itemTitle: '2020 Mitsubishi L200 Double Cab 4x4 Pickup',
+    itemTitle: 'Settled Lot LOT-399',
     sessionTitle: 'Ministry of Finance — Surplus Government Fleet Vehicles',
     issuingAuthority: 'Ministry of Finance — Simulated Demo Authority',
     pickupLocation: 'El Katameya Central Depot, New Cairo',
-    issueDate: '2026-12-05T09:00:00Z',
-    expirationDate: '2027-01-05T09:00:00Z',
+    issueDate: isoDaysFromNow(-12),
+    expirationDate: isoDaysFromNow(19),
     status: 'ACTIVE',
   },
   {
     passNumber: 2,
     verificationCode: 'DEMO-PASS-0002',
-    itemTitle: '2021 Toyota Corolla Sedan (Fleet Maintenance Verified)',
+    itemTitle: 'Settled Lot LOT-398',
     sessionTitle: 'Ministry of Finance — Surplus Government Fleet Vehicles',
     issuingAuthority: 'Ministry of Finance — Simulated Demo Authority',
     pickupLocation: 'El Katameya Central Depot, New Cairo',
-    issueDate: '2026-12-06T09:00:00Z',
-    expirationDate: '2027-01-06T09:00:00Z',
+    issueDate: isoDaysFromNow(-11),
+    expirationDate: isoDaysFromNow(20),
     status: 'ACTIVE',
-  },
-];
+    },
+    ],
+  };
+}
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -237,11 +238,12 @@ function clone(value) {
 // Mutable in-memory state. All reads return clones; nothing is persisted.
 // State is cloned from the static fixtures so demo mutations never change
 // the fixture objects themselves (reset restores the exact fixtures).
+const initialFixtures = buildInitialFixtures();
 const state = {
-  sessions: clone(sampleSessions),
-  deposits: clone(sampleDeposits),
-  wins: clone(sampleWins),
-  releasePasses: clone(sampleReleasePasses),
+  sessions: clone(initialFixtures.sessions),
+  deposits: clone(initialFixtures.deposits),
+  wins: clone(initialFixtures.wins),
+  releasePasses: clone(initialFixtures.releasePasses),
   registrations: {}, // sessionId -> { sessionId, userId }
   userRegistrations: {}, // userId -> [sessionId]
   bidHistory: {}, // listingId -> [ { amount, bidderLabel } ]
@@ -274,11 +276,17 @@ function ensureEligible(user, session) {
   }
 }
 
+function getUserId(user) {
+  return String(user?.userId ?? user?.username ?? 'demo-user');
+}
+
 function isUserRegisteredForSession(user, sessionId) {
-  const userId = String(user?.userId ?? user?.username ?? 'unknown');
-  if ((state.userRegistrations[userId] || []).includes(sessionId)) return true;
-  if (state.registrations[sessionId]) return true;
-  // SES-2026-014 is seeded as already registered for the demo user.
+  const userId = getUserId(user);
+  const regs = state.userRegistrations[userId];
+  if (regs && regs.includes(sessionId)) return true;
+  // Only honor the initial demo-seeded registration when no other user has overridden it.
+  const reg = state.registrations[sessionId];
+  if (reg) return reg.userId === userId;
   const session = findSession(sessionId);
   return Boolean(session?.registered);
 }
@@ -442,7 +450,6 @@ export const mockBidderApi = {
   async fetchMyWins() {
     // Wins are derived from mock bid state: the current highest bidder of
     // each listing wins that listing.
-    const wins = [];
     for (const session of state.sessions) {
       for (const listing of session.items || []) {
         if (!listing.isUserHighest || !listing.highestBidderLabel) continue;
@@ -450,7 +457,7 @@ export const mockBidderApi = {
         if (state.wins.some((w) => w.itemId === listing.itemId)) continue;
         const registration = state.registrations[session.sessionId] || null;
         const depositApplied = registration ? session.depositRequired : 0;
-        wins.push({
+        state.wins.push({
           winId: `WIN-${listing.listingId}`,
           listingId: listing.listingId,
           itemId: listing.itemId,
@@ -468,7 +475,7 @@ export const mockBidderApi = {
     }
     // Keep sample wins (the demo bidder already won two lots). Clone so
     // callers cannot mutate mock state through the returned objects.
-    return clone([...state.wins, ...wins]);
+    return clone(state.wins);
   },
 
   async payForWin(winId, paymentDetails) {
@@ -488,6 +495,17 @@ export const mockBidderApi = {
     }
     if (paymentDetails?.reference) {
       win.paymentReference = paymentDetails.reference;
+    }
+    const session = findSession(win.sessionId);
+    const hasPass = state.releasePasses.some(
+      (p) => p.itemTitle === win.itemTitle && p.sessionTitle === win.sessionTitle,
+    );
+    if (!hasPass) {
+      await mockBidderApi.createReleasePass({
+        itemTitle: win.itemTitle,
+        sessionTitle: win.sessionTitle,
+        pickupLocation: session?.location || 'Central depot',
+      });
     }
     return clone(win);
   },
@@ -519,10 +537,11 @@ export const mockBidderApi = {
 
 // Reset the in-memory mock state (used by tests).
 export function resetBidderMock() {
-  state.sessions = sampleSessions.map(clone);
-  state.deposits = sampleDeposits.map(clone);
-  state.wins = sampleWins.map(clone);
-  state.releasePasses = sampleReleasePasses.map(clone);
+  const fixtures = buildInitialFixtures();
+  state.sessions = clone(fixtures.sessions);
+  state.deposits = clone(fixtures.deposits);
+  state.wins = clone(fixtures.wins);
+  state.releasePasses = clone(fixtures.releasePasses);
   state.registrations = {};
   state.userRegistrations = {};
   state.bidHistory = {};

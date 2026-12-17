@@ -454,6 +454,32 @@ describe('mock bidder API adapter', () => {
     const result = await mockBidderApi.payForWin(win.winId, { channel: 'CARD' });
     expect(result.paymentStatus).toBe('PAID');
   });
+
+  it('scopes registrations per user', async () => {
+    const otherBidder = userWith({
+      userId: '2',
+      username: 'other_bidder',
+      email: 'other@example.com',
+    });
+    await registerForSession('SES-2026-019', verifiedBidder);
+    const sessions = await fetchAuctionSessions({ search: 'Customs' });
+    const listing = sessions[0].items.find((i) => i.itemId === 'LOT-512');
+    await expect(
+      placeBid('SES-2026-019', listing.listingId, 1200000, otherBidder),
+    ).rejects.toThrow(/register/);
+  });
+
+  it('issues an active release pass when an approved win is paid', async () => {
+    const { mockBidderApi } = await import('./bidderMock.js');
+    const win = (await fetchMyWins()).find((w) => w.sellerApproval === 'APPROVED');
+    await mockBidderApi.payForWin(win.winId, { channel: 'CARD' });
+    const passes = await fetchMyReleasePasses();
+    expect(
+      passes.some(
+        (pass) => pass.itemTitle === win.itemTitle && pass.status === 'ACTIVE',
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('live API adapter (mock disabled)', () => {
