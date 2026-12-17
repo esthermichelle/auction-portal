@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { BrowseAuctions } from './BrowseAuctions.jsx';
 import { BidModal } from './BidModal.jsx';
 import { DepositsTab } from './DepositsTab.jsx';
+import { WinsPaymentsTab } from './WinsPaymentsTab.jsx';
 import { ReleasePassesTab } from './ReleasePassesTab.jsx';
 
 afterEach(() => {
@@ -63,6 +64,38 @@ describe('bidder component regressions', () => {
     );
     expect(screen.getByText('Present this pass at pickup with valid ID.')).toBeTruthy();
     expect(screen.queryByText('This is a simulated release pass.')).toBeNull();
+  });
+
+  it('renders a Rejected badge and no Pay Now for a rejected win', () => {
+    render(
+      <WinsPaymentsTab
+        wins={[{
+          winId: 'W1', itemTitle: 'Rejected lot', sessionTitle: 'Session',
+          sellerApproval: 'REJECTED', paymentStatus: 'PENDING',
+          winningBid: 100, depositApplied: 0, balanceDue: 100,
+          paymentDeadline: '2026-01-01T00:00:00Z',
+        }]}
+        loading={false}
+        error=""
+        onPayRequest={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Rejected', { selector: '.badge' })).toBeTruthy();
+    expect(screen.queryByText('Pending approval')).toBeNull();
+    expect(screen.queryByText('Pay Now')).toBeNull();
+  });
+
+  it('labels an ELIGIBLE deposit as eligible for refund', () => {
+    render(
+      <DepositsTab
+        deposits={[{ depositId: 'D1', sessionId: 'S1', reference: 'R1', amount: 10, status: 'ELIGIBLE', lastUpdated: '2026-01-01T00:00:00Z' }]}
+        loading={false}
+        error=""
+      />,
+    );
+    expect(
+      screen.getByText('Eligible for refund', { selector: '.badge' }),
+    ).toBeTruthy();
   });
 
   describe('BidModal', () => {

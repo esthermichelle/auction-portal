@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ModalFrame } from './ModalFrame.jsx';
 import { formatMoney } from '../../utils/format.js';
+import { isMockMode } from '../../api/bidder.js';
 
 const PAYMENT_METHOD_LABELS = {
   BANK_TRANSFER: 'Bank transfer',
@@ -68,7 +69,7 @@ export function PayModal({
             value={reference}
             disabled={submitting}
             onChange={(event) => setReference(event.target.value)}
-            placeholder="Simulated reference"
+            placeholder={isMockMode() ? 'Simulated reference' : 'Payment reference'}
           />
         </label>
         {error ? (

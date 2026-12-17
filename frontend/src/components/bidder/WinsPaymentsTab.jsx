@@ -14,6 +14,19 @@ function sellerApprovalLabel(status) {
     .replace(/^\w/, (c) => c.toUpperCase());
 }
 
+function winBadgeMeta(win) {
+  if (win.paymentStatus === 'PAID') {
+    return { label: 'Paid', className: 'badge badge--open' };
+  }
+  if (win.sellerApproval === 'REJECTED') {
+    return { label: 'Rejected', className: 'badge badge--closed' };
+  }
+  if (win.sellerApproval === 'APPROVED') {
+    return { label: 'Awaiting payment', className: 'badge badge--warning' };
+  }
+  return { label: 'Pending approval', className: 'badge badge--warning' };
+}
+
 export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
   if (loading) {
     return <div className="empty-card bidder-loading">Loading wins…</div>;
@@ -33,6 +46,7 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
       {wins.map((win) => {
         const canPay =
           win.sellerApproval === 'APPROVED' && win.paymentStatus !== 'PAID';
+        const badge = winBadgeMeta(win);
         return (
           <article key={win.winId} className="session-card">
             <header className="session-card__header">
@@ -40,19 +54,7 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
                 <h3 className="session-card__title">{win.itemTitle}</h3>
                 <p className="session-card__sub">{win.sessionTitle}</p>
               </div>
-              <span
-                className={`badge ${
-                  win.paymentStatus === 'PAID'
-                    ? 'badge--open'
-                    : 'badge--warning'
-                }`}
-              >
-                {win.paymentStatus === 'PAID'
-                  ? 'Paid'
-                  : win.sellerApproval === 'APPROVED'
-                    ? 'Awaiting payment'
-                    : 'Pending approval'}
-              </span>
+              <span className={badge.className}>{badge.label}</span>
             </header>
             <dl className="detail-grid">
               <div>

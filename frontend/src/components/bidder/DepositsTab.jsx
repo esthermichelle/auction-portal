@@ -2,7 +2,7 @@ import { formatDate, formatMoney } from '../../utils/format.js';
 
 const STATUS_LABELS = {
   HELD: 'Held',
-  ELIGIBLE: 'Applied',
+  ELIGIBLE: 'Eligible for refund',
   REFUNDED: 'Refunded',
   FORFEITED: 'Forfeited',
 };
@@ -41,7 +41,7 @@ export function DepositsTab({ deposits, loading, error }) {
           <strong>{deposits.filter((d) => d.status === 'HELD').length}</strong>
         </div>
         <div className="deposit-stat">
-          <span>Applied / eligible deposits</span>
+          <span>Eligible for refund</span>
           <strong>{deposits.filter((d) => d.status === 'ELIGIBLE').length}</strong>
         </div>
         <div className="deposit-stat">
