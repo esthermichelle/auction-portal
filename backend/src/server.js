@@ -1,8 +1,11 @@
 import { app } from './app.js';
 import { env } from './config/env.js';
 import { pool, verifyDatabaseConnection } from './db/pool.js';
+import { createJobRunner } from './jobs/jobRunner.js';
+import { jobTasks } from './jobs/jobs.tasks.js';
 
 let server;
+let jobRunner;
 let isShuttingDown = false;
 
 async function shutdown(reason, exitCode = 0) {
@@ -22,6 +25,10 @@ async function shutdown(reason, exitCode = 0) {
   forceExitTimer.unref();
 
   try {
+    // Let a running job pass finish before the pool closes under it.
+    if (jobRunner) {
+      await jobRunner.stop();
+    }
     if (server) {
       await new Promise((resolve, reject) => {
         server.close((err) => {
@@ -67,6 +74,18 @@ async function start() {
   server = app.listen(env.port, () => {
     console.log(`Server listening on port ${env.port} (${env.nodeEnv})`);
   });
+
+  if (env.jobsEnabled) {
+    jobRunner = createJobRunner({
+      tasks: jobTasks,
+      intervalMs: env.jobsIntervalSeconds * 1000,
+      context: { config: env },
+    });
+    jobRunner.start();
+    console.log(
+      `Background jobs running every ${env.jobsIntervalSeconds}s (JOBS_ENABLED=false to turn off).`,
+    );
+  }
 
   server.on('error', (err) => {
     console.error('HTTP server error:', err);
