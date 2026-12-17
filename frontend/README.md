@@ -197,10 +197,10 @@ CLOSED`. Bids reference `listingId` (never an item ID).
 
 | Endpoint | Status |
 | --- | --- |
-| `GET /api/sessions` | live (sessions + listings) |
+| `GET /api/sessions` | live (sessions + listings). Only the first page is returned; the frontend does not yet traverse backend pagination. |
 | `POST /api/sessions/:sessionId/register` | live (registration + deposit) |
-| `POST /api/listings/:listingId/bids` | live (`{ bidAmount }`) |
-| `GET /api/sessions/:sessionId/participation`, `GET /api/users/me/participations` | live |
+| `POST /api/listings/:listingId/bids` | live (body: `{ bidAmount, confirmSelfOutbid? }`) |
+| `GET /api/sessions/:sessionId/participation`, `GET /api/users/me/participations` | live (the bidder's own participation records are merged into the session list; `GET /api/users/me/participations` is paginated) |
 | `GET /api/bidder/wins` | **not implemented** |
 | `POST /api/payments` | **not implemented** |
 | `GET /api/release-passes` | **not implemented** |
@@ -208,16 +208,17 @@ CLOSED`. Bids reference `listingId` (never an item ID).
 
 When mock mode is off, the unimplemented endpoints throw
 `ApiNotImplementedError` with a clear message — the UI never fabricates a
-successful live payment, bid, or release pass. Each tab has independent
-loading/error/empty states, so one missing endpoint does not break the
-rest of the dashboard.
+successful live payment, bid, release pass, or deposit. Pending wins,
+payments, release passes, and deposits have no live endpoints yet; do not
+treat them as available.
 
 ### Mock (demo) mode
 
-Mock mode is **development-only** and requires an explicit opt-in:
+Mock mode is **development-only** and requires an explicit opt-in
+(set in `frontend/.env.local`; copying `.env.example` does not enable it):
 
 ```bash
-# frontend/.env.local  (never committed)
+# frontend/.env.local
 VITE_BIDDER_MOCK=true
 # Optional: evaluate eligibility as VERIFIED for the demo only
 VITE_BIDDER_MOCK_VERIFICATION=VERIFIED
@@ -233,12 +234,12 @@ VITE_BIDDER_MOCK_VERIFICATION=VERIFIED
   evaluation — it never mutates `AuthContext`/the real user and is never
   sent to the backend.
 
-To switch to live APIs: unset `VITE_BIDDER_MOCK` (or set it to `false`)
-and restart `npm run dev`. Browsing, registration, and bidding go through
-the verified routes above immediately; wins, payments, release passes,
-and deposits start working as soon as those backend modules are merged —
-no frontend change is required beyond removing the not-implemented
-handling if desired.
+To switch to live APIs: unset `VITE_BIDDER_MOCK` (or set it to
+`false`) and restart `npm run dev`. Browsing, registration, and bidding
+go through the verified routes above immediately; wins, payments,
+release passes, and deposits fail with `ApiNotImplementedError` until
+the backend modules are merged — no frontend change is required beyond
+removing the not-implemented handling if desired.
 
 ## Audit logs (admin)
 
@@ -262,9 +263,22 @@ npm test   # vitest run --environment jsdom (see vitest.config.js)
 Coverage includes the API client (credentials, CSRF rules, 401/204/error
 handling), `AuthContext` session bootstrap and logout, registration payload
 contracts, route guards, and the audit-logs list/detail contracts, plus the
-bidder eligibility/API adapter (`src/api/bidder.test.js`) and dashboard
-workflows (`src/pages/BidderDashboardPage.test.jsx`) — 108 tests in total.
+bidder eligibility/API adapter (`src/api/bidder.test.js`), modal focus
+trapping (`src/components/bidder/ModalFrame.test.jsx`), component regressions,
+and dashboard workflows (`src/pages/BidderDashboardPage.test.jsx`) —
+184 tests in total.
 Tests mock `fetch`; they do not need PostgreSQL or a running backend.
+
+## Login / Register design implementation
+
+The Login and Register pages share the split-screen design system in
+`src/styles/portal-pages.css`: flag stripe, portal brand, register slip,
+navy brand panel and warm-paper form side. Login and Register each have
+their own focus-visible indicator and keyboard-supporting tabs; the
+Register page normalizes email while typing, preserves passwords
+verbatim, sanitizes the National ID to 14 digits (native `maxLength` is
+removed so pasted values are sanitized first), and shows a UTC note on
+the dealer tax-card expiry date.
 
 ## Current limitations
 
