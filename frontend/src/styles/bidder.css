@@ -35,73 +35,6 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Shared flag-stripe colours (identical in both palettes) so the stripe
-   rendered by the shell outside the dashboard keeps working. */
-:root {
-  --egypt-red: #ce1126;
-  --egypt-black: #111318;
-}
-
-/* --- Flag stripe (rendered once by the shared Layout shell) --- */
-
-.egypt-flag-stripe {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  height: 4px;
-  width: 100%;
-}
-
-.egypt-flag-stripe__red {
-  background: var(--egypt-red);
-}
-
-.egypt-flag-stripe__white {
-  background: #ffffff;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.egypt-flag-stripe__black {
-  background: var(--egypt-black);
-}
-
-/* --- Portal brand (shared header) --- */
-
-.portal-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.portal-brand__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.portal-brand__title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.portal-brand__title {
-  font-weight: 600;
-  font-size: 1rem;
-  color: var(--nile-navy);
-  line-height: 1.2;
-}
-
-.portal-brand__subtitle {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.egypt-flag-svg {
-  border-radius: 2px;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
-  flex-shrink: 0;
-}
-
 /* --- Dashboard page frame ---
    The shared shell caps .app-main at 1080px; widen only when this
    dashboard is mounted so auctions get a real working width. */
@@ -666,7 +599,7 @@
 }
 
 .data-table tbody tr {
-  transition: background-color 150ms var(--ease-out);
+  transition: background-color 150ms var(--ease-out, ease-out);
 }
 
 .data-table tbody tr:hover {
@@ -772,10 +705,10 @@
   font-size: 0.9rem;
   cursor: pointer;
   transition:
-    background-color 150ms var(--ease-out),
-    border-color 150ms var(--ease-out),
-    color 150ms var(--ease-out),
-    transform 120ms var(--ease-out);
+    background-color 150ms var(--ease-out, ease-out),
+    border-color 150ms var(--ease-out, ease-out),
+    color 150ms var(--ease-out, ease-out),
+    transform 120ms var(--ease-out, ease-out);
 }
 
 .btn:active {
@@ -812,8 +745,8 @@
 }
 
 .btn--outline {
-  background: var(--surface-raised);
-  border-color: var(--border-strong);
+  background: var(--surface-raised, #ffffff);
+  border-color: var(--border-strong, #c5d0de);
   color: var(--text-main);
 }
 
@@ -889,7 +822,7 @@
 
 .alert--info {
   background: var(--surface-muted);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-strong, #c5d0de);
   color: var(--text-secondary);
 }
 
