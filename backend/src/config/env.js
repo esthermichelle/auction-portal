@@ -26,6 +26,8 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().optional(),
   SESSION_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().positive().default(30),
   SESSION_ABSOLUTE_TIMEOUT_HOURS: z.coerce.number().int().positive().default(8),
+  DOWN_PAYMENT_DUE_DAYS: z.coerce.number().int().positive().default(3),
+  FINAL_BALANCE_DUE_DAYS: z.coerce.number().int().positive().default(7),
   TRUST_PROXY: z.string().optional(),
 });
 
@@ -93,12 +95,20 @@ export function parseEnv(rawEnv) {
     CORS_ORIGINS,
     SESSION_IDLE_TIMEOUT_MINUTES,
     SESSION_ABSOLUTE_TIMEOUT_HOURS,
+    DOWN_PAYMENT_DUE_DAYS,
+    FINAL_BALANCE_DUE_DAYS,
     TRUST_PROXY,
   } = parsed.data;
 
   if (SESSION_IDLE_TIMEOUT_MINUTES > SESSION_ABSOLUTE_TIMEOUT_HOURS * 60) {
     throw new Error(
       'Invalid environment configuration: SESSION_ABSOLUTE_TIMEOUT_HOURS must be at least SESSION_IDLE_TIMEOUT_MINUTES',
+    );
+  }
+
+  if (FINAL_BALANCE_DUE_DAYS <= DOWN_PAYMENT_DUE_DAYS) {
+    throw new Error(
+      'Invalid environment configuration: FINAL_BALANCE_DUE_DAYS must be greater than DOWN_PAYMENT_DUE_DAYS',
     );
   }
 
@@ -113,6 +123,8 @@ export function parseEnv(rawEnv) {
     corsOrigins: Object.freeze([...corsOrigins]),
     sessionIdleTimeoutMinutes: SESSION_IDLE_TIMEOUT_MINUTES,
     sessionAbsoluteTimeoutHours: SESSION_ABSOLUTE_TIMEOUT_HOURS,
+    downPaymentDueDays: DOWN_PAYMENT_DUE_DAYS,
+    finalBalanceDueDays: FINAL_BALANCE_DUE_DAYS,
     trustProxy,
   });
 }

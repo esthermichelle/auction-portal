@@ -518,3 +518,77 @@ describe('Managed session returnReason', () => {
     },
   );
 });
+
+describe('Managed vs public listing settlement fields', () => {
+  it('exposes settlement fields on Seller and Admin management views without leaking winner identity publicly', async () => {
+    const seller = await createSeller();
+    const admin = await createAdmin();
+    const winner = await createBidder();
+    const sessionId = await createTestSession(seller.userId, 'CLOSED');
+    const listingId = await createTestListing(sessionId, 'PENDING_APPROVAL');
+
+    await pool.query(
+      `UPDATE auction_listing
+       SET winner_bidder_id = $2,
+           winning_price = '125000.00',
+           win_date = '2026-12-01T12:00:00.000Z',
+           approval_status = 'PENDING'
+       WHERE listing_id = $1`,
+      [listingId, winner.userId],
+    );
+
+    const sellerCookie = await createAuthCookie(seller.userId);
+    const adminCookie = await createAuthCookie(admin.userId);
+
+    const sellerRes = await managementRequest(
+      sellerCookie,
+      `/api/sessions/manage/${sessionId}`,
+    ).expect(200);
+    expect(sellerRes.body.listings[0]).toMatchObject({
+      listingId,
+      listingStatus: 'PENDING_APPROVAL',
+      winnerBidderId: winner.userId,
+      winningPrice: '125000.00',
+      winDate: '2026-12-01T12:00:00.000Z',
+      approvalStatus: 'PENDING',
+      approvalDate: null,
+    });
+
+    const adminListRes = await managementRequest(adminCookie).expect(200);
+    expect(adminListRes.body.data[0].listings[0]).toMatchObject({
+      listingId,
+      winnerBidderId: winner.userId,
+      winningPrice: '125000.00',
+      approvalStatus: 'PENDING',
+    });
+
+    const publicDetailRes = await request(app)
+      .get(`/api/sessions/${sessionId}`)
+      .expect(200);
+    expect(publicDetailRes.body.listings[0]).toMatchObject({
+      listingId,
+      listingStatus: 'PENDING_APPROVAL',
+      winningPrice: '125000.00',
+      winDate: '2026-12-01T12:00:00.000Z',
+      approvalStatus: 'PENDING',
+    });
+    expect(publicDetailRes.body.listings[0]).not.toHaveProperty(
+      'winnerBidderId',
+    );
+    expect(publicDetailRes.body.listings[0]).not.toHaveProperty(
+      'approvedBySellerId',
+    );
+    expect(publicDetailRes.body.listings[0]).not.toHaveProperty('approvalDate');
+
+    const publicListRes = await request(app).get('/api/sessions').expect(200);
+    expect(publicListRes.body.data[0].listings[0]).toMatchObject({
+      listingId,
+      winningPrice: '125000.00',
+      winDate: '2026-12-01T12:00:00.000Z',
+      approvalStatus: 'PENDING',
+    });
+    expect(publicListRes.body.data[0].listings[0]).not.toHaveProperty(
+      'winnerBidderId',
+    );
+  });
+});

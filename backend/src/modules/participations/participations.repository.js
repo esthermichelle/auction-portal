@@ -89,6 +89,49 @@ export async function insertParticipation(bidderId, sessionId, client) {
   return rows[0] ? mapRegistration(rows[0]) : null;
 }
 
+export async function lockParticipation(bidderId, sessionId, client) {
+  const { rows } = await client.query(
+    `SELECT ${registrationColumns}
+     FROM participates_in
+     WHERE bidder_id = $1 AND session_id = $2
+     FOR UPDATE`,
+    [bidderId, sessionId],
+  );
+  return rows[0] ? mapRegistration(rows[0]) : null;
+}
+
+// Locks PARTICIPATES_IN first so concurrent settlements in the same session
+// read a fresh post-commit snapshot and cannot suffer write skew.
+export async function markDepositEligibleIfSettled(
+  bidderId,
+  sessionId,
+  client,
+) {
+  const participation = await lockParticipation(bidderId, sessionId, client);
+  if (!participation || participation.refundStatus !== 'HELD') {
+    return participation;
+  }
+
+  const { rows } = await client.query(
+    `UPDATE participates_in p
+     SET refund_status = 'ELIGIBLE'
+     WHERE p.bidder_id = $1
+       AND p.session_id = $2
+       AND p.refund_status = 'HELD'
+       AND NOT EXISTS (
+         SELECT 1
+         FROM auction_listing al
+         WHERE al.session_id = $2
+           AND al.winner_bidder_id = $1
+           AND al.listing_status NOT IN ('PAID', 'REJECTED')
+       )
+     RETURNING ${registrationColumns}`,
+    [bidderId, sessionId],
+  );
+
+  return rows[0] ? mapRegistration(rows[0]) : participation;
+}
+
 export async function insertDeposit({ bidderId, sessionId, amount, paymentMethod, transactionReference }, client) {
   const { rows } = await client.query(
     `INSERT INTO payment (payment_type, payment_status, amount, bidder_id,

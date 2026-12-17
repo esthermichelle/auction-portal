@@ -25,6 +25,28 @@ function mapListing(row) {
   };
 }
 
+function toIsoOrNull(value) {
+  return value ? new Date(value).toISOString() : null;
+}
+
+function mapSessionListing(listing, includeSettlementFields) {
+  const base = {
+    ...mapListing(listing),
+    lotType: listing.lot_type,
+    winningPrice: listing.winning_price ?? null,
+    winDate: toIsoOrNull(listing.win_date),
+    approvalStatus: listing.approval_status ?? null,
+  };
+  if (!includeSettlementFields) {
+    return base;
+  }
+  return {
+    ...base,
+    winnerBidderId: listing.winner_bidder_id ?? null,
+    approvalDate: toIsoOrNull(listing.approval_date),
+  };
+}
+
 export async function getTimeChecks(startTime, endTime, client = pool) {
   const { rows } = await client.query(
     `SELECT $2::timestamptz > $1::timestamptz AS valid_range,
@@ -380,14 +402,35 @@ export async function readSessions(
      SELECT totals.total_items, s.session_id, s.start_time, s.end_time,
             s.session_status, s.deposit_amount, s.session_type, s.seller_id,
             COALESCE((
-              SELECT jsonb_agg(jsonb_build_object(
-                'listing_id', al.listing_id::text,
-                'lot_id', al.lot_id::text,
-                'lot_type', l.lot_type,
-                'starting_price', al.starting_price::text,
-                'min_bid_increment', al.min_bid_increment::text,
-                'listing_status', al.listing_status
-              ) ORDER BY al.listing_id)
+              SELECT jsonb_agg(
+                CASE
+                  WHEN $1::text = 'PUBLIC' THEN jsonb_build_object(
+                    'listing_id', al.listing_id::text,
+                    'lot_id', al.lot_id::text,
+                    'lot_type', l.lot_type,
+                    'starting_price', al.starting_price::text,
+                    'min_bid_increment', al.min_bid_increment::text,
+                    'listing_status', al.listing_status,
+                    'winning_price', al.winning_price::text,
+                    'win_date', al.win_date,
+                    'approval_status', al.approval_status
+                  )
+                  ELSE jsonb_build_object(
+                    'listing_id', al.listing_id::text,
+                    'lot_id', al.lot_id::text,
+                    'lot_type', l.lot_type,
+                    'starting_price', al.starting_price::text,
+                    'min_bid_increment', al.min_bid_increment::text,
+                    'listing_status', al.listing_status,
+                    'winner_bidder_id', al.winner_bidder_id::text,
+                    'winning_price', al.winning_price::text,
+                    'win_date', al.win_date,
+                    'approval_status', al.approval_status,
+                    'approval_date', al.approval_date
+                  )
+                END
+                ORDER BY al.listing_id
+              )
               FROM auction_listing al
               JOIN lot l ON l.lot_id = al.lot_id
               WHERE al.session_id = s.session_id
@@ -397,16 +440,16 @@ export async function readSessions(
      ORDER BY s.start_time, s.session_id`,
     [role, userId, sessionId, limit, offset],
   );
+  const includeSettlementFields = role !== 'PUBLIC';
   return {
     totalItems: Number(rows[0].total_items),
     items: rows
       .filter((row) => row.session_id !== null)
       .map((row) => ({
         ...mapSession(row),
-        listings: row.listings.map((listing) => ({
-          ...mapListing(listing),
-          lotType: listing.lot_type,
-        })),
+        listings: row.listings.map((listing) =>
+          mapSessionListing(listing, includeSettlementFields),
+        ),
       })),
   };
 }
@@ -487,5 +530,85 @@ export async function openScheduledListings(sessionId, client) {
     `UPDATE auction_listing SET listing_status = 'LIVE'
      WHERE session_id = $1 AND listing_status = 'SCHEDULED'`,
     [sessionId],
+  );
+}
+
+export async function findWinningBidsForListings(listingIds, client) {
+  if (listingIds.length === 0) {
+    return [];
+  }
+  const { rows } = await client.query(
+    `SELECT DISTINCT ON (listing_id)
+       listing_id,
+       bidder_id AS winner_bidder_id,
+       bid_amount AS winning_price
+     FROM bid
+     WHERE listing_id = ANY($1::bigint[])
+     ORDER BY listing_id ASC, bid_amount DESC, bid_timestamp ASC, bid_id ASC`,
+    [listingIds],
+  );
+  return rows.map((row) => ({
+    listingId: row.listing_id,
+    winnerBidderId: row.winner_bidder_id,
+    winningPrice: row.winning_price,
+  }));
+}
+
+export async function markListingsUnsold(listingIds, client) {
+  await client.query(
+    `UPDATE auction_listing
+     SET listing_status = 'UNSOLD'
+     WHERE listing_id = ANY($1::bigint[])
+       AND listing_status = 'LIVE'`,
+    [listingIds],
+  );
+}
+
+export async function markListingsPendingApproval(wonListings, client) {
+  const listingIds = wonListings.map(({ listingId }) => listingId);
+  const winnerBidderIds = wonListings.map(
+    ({ winnerBidderId }) => winnerBidderId,
+  );
+  const winningPrices = wonListings.map(({ winningPrice }) => winningPrice);
+
+  await client.query(
+    `UPDATE auction_listing al
+     SET
+       listing_status = 'PENDING_APPROVAL',
+       winner_bidder_id = v.winner_bidder_id,
+       winning_price = v.winning_price,
+       win_date = NOW(),
+       approval_status = 'PENDING'
+     FROM unnest($1::bigint[], $2::bigint[], $3::numeric[])
+       AS v(listing_id, winner_bidder_id, winning_price)
+     WHERE al.listing_id = v.listing_id
+       AND al.listing_status = 'LIVE'`,
+    [listingIds, winnerBidderIds, winningPrices],
+  );
+}
+
+export async function lockSessionParticipations(sessionId, client) {
+  await client.query(
+    `SELECT bidder_id
+     FROM participates_in
+     WHERE session_id = $1
+     ORDER BY bidder_id ASC
+     FOR UPDATE`,
+    [sessionId],
+  );
+}
+
+export async function markNonWinnerDepositsEligible(
+  sessionId,
+  winningBidderIds,
+  client,
+) {
+  await client.query(
+    `UPDATE participates_in
+     SET refund_status = 'ELIGIBLE'
+     WHERE session_id = $1
+       AND refund_status = 'HELD'
+       AND NOT (bidder_id = ANY($2::bigint[]))`,
+    [sessionId, winningBidderIds],
   );
 }
