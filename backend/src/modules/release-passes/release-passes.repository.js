@@ -149,3 +149,55 @@ export async function markLotItemsReleased(lotId, client) {
     itemStatus: row.item_status,
   }));
 }
+
+// Buyer and issuing-seller details printed on the release pass PDF.
+export async function findReleasePassParties(listingId, client = pool) {
+  const { rows } = await client.query(
+    `SELECT
+       b.bidder_type,
+       u.username,
+       ib.fname AS winner_fname,
+       ib.minit AS winner_minit,
+       ib.lname AS winner_lname,
+       ib.national_id AS winner_national_id,
+       db.company_name,
+       db.commercial_register_no,
+       db.tax_register_no,
+       se.fname AS seller_fname,
+       se.minit AS seller_minit,
+       se.lname AS seller_lname,
+       se.department,
+       se.employee_code
+     FROM release_pass rp
+     JOIN auction_listing al ON al.listing_id = rp.listing_id
+     JOIN bidder b ON b.user_id = al.winner_bidder_id
+     JOIN users u ON u.user_id = b.user_id
+     LEFT JOIN individual_bidder ib ON ib.user_id = b.user_id
+     LEFT JOIN dealer_bidder db ON db.user_id = b.user_id
+     JOIN seller se ON se.user_id = rp.seller_id
+     WHERE rp.listing_id = $1`,
+    [listingId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    winner: {
+      bidderType: row.bidder_type,
+      username: row.username,
+      fname: row.winner_fname,
+      minit: row.winner_minit,
+      lname: row.winner_lname,
+      nationalId: row.winner_national_id,
+      companyName: row.company_name,
+      commercialRegisterNo: row.commercial_register_no,
+      taxRegisterNo: row.tax_register_no,
+    },
+    seller: {
+      fname: row.seller_fname,
+      minit: row.seller_minit,
+      lname: row.seller_lname,
+      department: row.department,
+      employeeCode: row.employee_code,
+    },
+  };
+}

@@ -33,6 +33,8 @@ async function shutdown(reason, exitCode = 0) {
         });
       });
     }
+    // Stop headless Chrome (release-pass PDFs) if it was started.
+    await app.locals.pdfRenderer?.close();
     await pool.end();
     clearTimeout(forceExitTimer);
     process.exit(exitCode);

@@ -31,3 +31,17 @@ export async function verifyReleasePass(req, res) {
   );
   res.status(200).json({ releasePass });
 }
+
+export async function getListingReleasePassPdf(req, res) {
+  const { pdf, fileName } = await releasePassesService.getReleasePassPdf(
+    req.user,
+    req.validated.params.listingId,
+    req.app.locals.pdfRenderer,
+  );
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename="${fileName}"`,
+    'Cache-Control': 'no-store',
+  });
+  res.status(200).send(pdf);
+}

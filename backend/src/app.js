@@ -21,11 +21,13 @@ import { reportsRouter } from './modules/reports/reports.routes.js';
 import { sessionsRouter } from './modules/sessions/sessions.routes.js';
 import { storageSitesRouter } from './modules/storage-sites/storage-sites.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
+import { createPdfRenderer } from './pdf/pdf-renderer.js';
 
 export function createApp({
   config = env,
   rateLimitOverrides,
   registerRoutes,
+  pdfRenderer,
 } = {}) {
   const app = express();
 
@@ -39,6 +41,9 @@ export function createApp({
     enabled: Boolean(rateLimitOverrides) || config.nodeEnv !== 'test',
     overrides: rateLimitOverrides ?? {},
   });
+
+  // Headless Chrome for release-pass PDFs; it only starts on the first PDF.
+  app.locals.pdfRenderer = pdfRenderer ?? createPdfRenderer();
 
   app.set('trust proxy', config.trustProxy);
 
