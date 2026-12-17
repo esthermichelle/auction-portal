@@ -21,6 +21,8 @@ describe('parseEnv', () => {
       expect(Object.isFrozen(config.corsOrigins)).toBe(true);
       expect(config.sessionIdleTimeoutMinutes).toBe(30);
       expect(config.sessionAbsoluteTimeoutHours).toBe(8);
+      expect(config.downPaymentDueDays).toBe(3);
+      expect(config.finalBalanceDueDays).toBe(7);
       expect(config.trustProxy).toBe(false);
     }
   });
@@ -143,5 +145,43 @@ describe('parseEnv', () => {
         SESSION_ABSOLUTE_TIMEOUT_HOURS: '1',
       }),
     ).toThrow(/SESSION_ABSOLUTE_TIMEOUT_HOURS/);
+  });
+
+  it('validates installment due-day integers and requires final balance due days > down payment due days', () => {
+    const custom = parseEnv({
+      ...BASE_ENV,
+      DOWN_PAYMENT_DUE_DAYS: '2',
+      FINAL_BALANCE_DUE_DAYS: '10',
+    });
+    expect(custom.downPaymentDueDays).toBe(2);
+    expect(custom.finalBalanceDueDays).toBe(10);
+
+    expect(() =>
+      parseEnv({ ...BASE_ENV, DOWN_PAYMENT_DUE_DAYS: '0' }),
+    ).toThrow(/DOWN_PAYMENT_DUE_DAYS/);
+
+    expect(() =>
+      parseEnv({ ...BASE_ENV, DOWN_PAYMENT_DUE_DAYS: '-2' }),
+    ).toThrow(/DOWN_PAYMENT_DUE_DAYS/);
+
+    expect(() =>
+      parseEnv({ ...BASE_ENV, FINAL_BALANCE_DUE_DAYS: '2.5' }),
+    ).toThrow(/FINAL_BALANCE_DUE_DAYS/);
+
+    expect(() =>
+      parseEnv({
+        ...BASE_ENV,
+        DOWN_PAYMENT_DUE_DAYS: '5',
+        FINAL_BALANCE_DUE_DAYS: '5',
+      }),
+    ).toThrow(/FINAL_BALANCE_DUE_DAYS/);
+
+    expect(() =>
+      parseEnv({
+        ...BASE_ENV,
+        DOWN_PAYMENT_DUE_DAYS: '8',
+        FINAL_BALANCE_DUE_DAYS: '7',
+      }),
+    ).toThrow(/FINAL_BALANCE_DUE_DAYS/);
   });
 });

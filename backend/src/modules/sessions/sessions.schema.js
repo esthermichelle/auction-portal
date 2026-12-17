@@ -31,6 +31,26 @@ export const createSessionSchema = z
 
 export const sessionParamsSchema = z.object({ id: sessionIdField });
 
+export const sessionListingParamsSchema = z
+  .object({
+    id: sessionIdField,
+    listingId: sessionIdField,
+  })
+  .strict();
+
+export const updateSessionSchema = z
+  .object({
+    startTime: isoTimestampField.optional(),
+    endTime: isoTimestampField.optional(),
+    depositAmount: moneySchema.optional(),
+    sessionType: z.enum(SESSION_TYPE_VALUES).optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Object.values(data).some((value) => value !== undefined),
+    'At least one field must be provided',
+  );
+
 export const addListingSchema = z
   .object({
     lotId: sessionIdField,
@@ -39,8 +59,49 @@ export const addListingSchema = z
   })
   .strict();
 
+export const updateListingSchema = z
+  .object({
+    startingPrice: moneySchema.optional(),
+    minBidIncrement: moneySchema.optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Object.values(data).some((value) => value !== undefined),
+    'At least one field must be provided',
+  );
+
+const requiredReasonField = (message) => z.string().trim().min(1, message);
+
 export const cancelSessionSchema = z
   .object({
-    reason: z.string().trim().min(1, 'Cancellation reason is required'),
+    reason: requiredReasonField('Cancellation reason is required'),
+  })
+  .strict();
+
+export const returnSessionSchema = z
+  .object({
+    reason: requiredReasonField('Return reason is required'),
+  })
+  .strict();
+
+export const suspendSessionSchema = z
+  .object({
+    reason: requiredReasonField('Suspension reason is required'),
+  })
+  .strict();
+
+// Allow omitted (undefined) or empty ({}) bodies when resuming without changes.
+export const resumeSessionSchema = z
+  .object({
+    newEndTime: isoTimestampField.optional(),
+    reason: requiredReasonField('Resume reason cannot be empty').optional(),
+  })
+  .strict()
+  .default({});
+
+export const extendSessionSchema = z
+  .object({
+    newEndTime: isoTimestampField,
+    reason: requiredReasonField('Extension reason is required'),
   })
   .strict();

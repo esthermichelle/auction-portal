@@ -67,9 +67,9 @@ export async function readBidPrice(listingId, bidAmount, client) {
   );
   const row = rows[0];
   return {
-    currentBidId: row.bid_id,
-    currentBidderId: row.bidder_id,
-    currentBidAmount: row.bid_amount,
+    highestBidId: row.bid_id,
+    highestBidderId: row.bidder_id,
+    highestBidAmount: row.bid_amount,
     minimumNextBid: row.minimum_next_bid,
     meetsMinimum: row.meets_minimum,
     validPricing: row.valid_pricing,
@@ -99,8 +99,8 @@ export async function readBidHistory(listingId, { page, limit }, client = pool) 
   const { rows } = await client.query(
     `SELECT al.listing_id, al.session_id, al.starting_price, al.min_bid_increment,
        al.listing_status, s.session_status, s.start_time, s.end_time,
-       h.bid_id AS current_bid_id, h.bid_amount AS current_bid_amount,
-       h.bid_timestamp AS current_bid_timestamp,
+       h.bid_id AS highest_bid_id, h.bid_amount AS highest_bid_amount,
+       h.bid_timestamp AS highest_bid_timestamp,
        COALESCE(h.bid_amount + al.min_bid_increment, al.starting_price)::text AS minimum_next_bid,
        (SELECT COUNT(*) FROM bid WHERE listing_id = al.listing_id) AS total_items,
        COALESCE((
@@ -130,9 +130,9 @@ export async function readBidHistory(listingId, { page, limit }, client = pool) 
     sessionStatus: row.session_status,
     startTime: row.start_time,
     endTime: row.end_time,
-    currentBidId: row.current_bid_id,
-    currentBidAmount: row.current_bid_amount,
-    currentBidTimestamp: row.current_bid_timestamp,
+    highestBidId: row.highest_bid_id,
+    highestBidAmount: row.highest_bid_amount,
+    highestBidTimestamp: row.highest_bid_timestamp,
     minimumNextBid: row.minimum_next_bid,
     totalItems: Number(row.total_items),
     bids: row.bids,

@@ -63,11 +63,11 @@ export async function placeBid(bidderId, listingId, data) {
           minimumNextBid: price.minimumNextBid,
         });
       }
-      if (price.currentBidderId !== null && String(price.currentBidderId) === String(bidderId) && !confirmSelfOutbid) {
+      if (price.highestBidderId !== null && String(price.highestBidderId) === String(bidderId) && !confirmSelfOutbid) {
         throw new AppError(409, 'Confirm before raising your own highest bid', {
           code: 'SELF_OUTBID_CONFIRMATION_REQUIRED',
-          currentBidId: price.currentBidId,
-          currentBidAmount: price.currentBidAmount,
+          highestBidId: price.highestBidId,
+          highestBidAmount: price.highestBidAmount,
           minimumNextBid: price.minimumNextBid,
         });
       }

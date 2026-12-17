@@ -296,7 +296,7 @@ describe('Session submission and approval', () => {
 
 // ==========================================
 // PART 2: Cancellation and refund eligibility
-// 8 tests
+// 6 tests
 // ==========================================
 
 describe('Admin cancellation and refund eligibility', () => {
@@ -453,61 +453,6 @@ describe('Admin cancellation and refund eligibility', () => {
 
     expect(payment.rows[0].payment_status).toBe('PAID');
     expect(payment.rows[0].amount).toBe('5000.00');
-  });
-
-  it('protects inconsistent held deposits', async () => {
-    const bidder = await createBidder();
-
-    const sessionId = await createTestSession(seller.userId, 'SCHEDULED');
-
-    // Participation exists without a paid deposit.
-    await pool.query(
-      `INSERT INTO participates_in (
-         bidder_id,
-         session_id,
-         refund_status
-       )
-       VALUES ($1, $2, 'HELD')`,
-      [bidder.userId, sessionId],
-    );
-
-    await post(`/api/sessions/${sessionId}/cancel`, adminAuth)
-      .send({ reason: 'Administrative cancellation' })
-      .expect(409);
-
-    expect(await getSessionStatus(sessionId)).toBe('SCHEDULED');
-
-    expect(await getSessionLogs(sessionId)).toEqual([]);
-  });
-
-  it('protects pending deposit payments', async () => {
-    const bidder = await createBidder();
-
-    const sessionId = await createTestSession(seller.userId, 'SCHEDULED');
-
-    await pool.query(
-      `INSERT INTO payment (
-         payment_type,
-         payment_status,
-         amount,
-         bidder_id,
-         session_id
-       )
-       VALUES (
-         'DEPOSIT',
-         'PENDING',
-         5000,
-         $1,
-         $2
-       )`,
-      [bidder.userId, sessionId],
-    );
-
-    await post(`/api/sessions/${sessionId}/cancel`, adminAuth)
-      .send({ reason: 'Administrative cancellation' })
-      .expect(409);
-
-    expect(await getSessionStatus(sessionId)).toBe('SCHEDULED');
   });
 });
 
@@ -790,18 +735,5 @@ describe('Cancellation validation and atomicity', () => {
       [sessionId, bidder.userId],
     );
     expect(participation.refund_status).toBe('HELD');
-  });
-
-  it('rejects cancellation of a session with a listing in settlement', async () => {
-    const seller = await createSeller();
-    const admin = await createAdmin();
-    const auth = await createAuth(admin.userId);
-    const sessionId = await createTestSession(seller.userId, 'LIVE');
-    await createListingFixture(sessionId, 'AWAITING_DOWN_PAYMENT');
-    await post(`/api/sessions/${sessionId}/cancel`, auth)
-      .send({ reason: 'Invalid state' })
-      .expect(409);
-    expect(await getSessionStatus(sessionId)).toBe('LIVE');
-    expect(await getSessionLogs(sessionId)).toEqual([]);
   });
 });

@@ -25,11 +25,52 @@ function mapListing(row) {
   };
 }
 
+function toIsoOrNull(value) {
+  return value ? new Date(value).toISOString() : null;
+}
+
+function mapSessionListing(listing, includeSettlementFields) {
+  const base = {
+    ...mapListing(listing),
+    lotType: listing.lot_type,
+    winningPrice: listing.winning_price ?? null,
+    winDate: toIsoOrNull(listing.win_date),
+    approvalStatus: listing.approval_status ?? null,
+  };
+  if (!includeSettlementFields) {
+    return base;
+  }
+  return {
+    ...base,
+    winnerBidderId: listing.winner_bidder_id ?? null,
+    approvalDate: toIsoOrNull(listing.approval_date),
+  };
+}
+
 export async function getTimeChecks(startTime, endTime, client = pool) {
   const { rows } = await client.query(
     `SELECT $2::timestamptz > $1::timestamptz AS valid_range,
             $1::timestamptz > NOW() AS starts_in_future`,
     [startTime, endTime],
+  );
+  return {
+    validRange: rows[0].valid_range,
+    startsInFuture: rows[0].starts_in_future,
+  };
+}
+
+export async function getSessionPatchTimeChecks(
+  sessionId,
+  { startTime = null, endTime = null },
+  client,
+) {
+  const { rows } = await client.query(
+    `SELECT
+       COALESCE($3::timestamptz, end_time) > COALESCE($2::timestamptz, start_time) AS valid_range,
+       COALESCE($2::timestamptz, start_time) > NOW() AS starts_in_future
+     FROM auction_session
+     WHERE session_id = $1`,
+    [sessionId, startTime, endTime],
   );
   return {
     validRange: rows[0].valid_range,
@@ -53,15 +94,31 @@ export async function insertSession(
 
 export async function lockSession(sessionId, client) {
   const { rows } = await client.query(
-    `SELECT ${SESSION_COLUMNS}, start_time > NOW() AS starts_in_future
+    `SELECT ${SESSION_COLUMNS},
+            start_time > NOW() AS starts_in_future,
+            end_time > NOW() AS ends_in_future
      FROM auction_session
      WHERE session_id = $1
      FOR UPDATE`,
     [sessionId],
   );
   return rows[0]
-    ? { ...mapSession(rows[0]), startsInFuture: rows[0].starts_in_future }
+    ? {
+        ...mapSession(rows[0]),
+        startsInFuture: rows[0].starts_in_future,
+        endsInFuture: rows[0].ends_in_future,
+      }
     : null;
+}
+
+export async function sessionExists(sessionId, client = pool) {
+  const { rows } = await client.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM auction_session WHERE session_id = $1
+     ) AS session_exists`,
+    [sessionId],
+  );
+  return rows[0].session_exists;
 }
 
 export async function updateSessionStatus(sessionId, status, client) {
@@ -72,6 +129,194 @@ export async function updateSessionStatus(sessionId, status, client) {
     [sessionId, status],
   );
   return rows[0] ? mapSession(rows[0]) : null;
+}
+
+export async function updateSessionStatusAndEndTime(
+  sessionId,
+  status,
+  endTime,
+  client,
+) {
+  const { rows } = await client.query(
+    `UPDATE auction_session
+     SET session_status = $2,
+         end_time = COALESCE($3::timestamptz, end_time)
+     WHERE session_id = $1
+     RETURNING ${SESSION_COLUMNS}`,
+    [sessionId, status, endTime],
+  );
+  return rows[0] ? mapSession(rows[0]) : null;
+}
+
+export async function updateSessionEndTime(sessionId, endTime, client) {
+  const { rows } = await client.query(
+    `UPDATE auction_session
+     SET end_time = $2::timestamptz
+     WHERE session_id = $1
+     RETURNING ${SESSION_COLUMNS}`,
+    [sessionId, endTime],
+  );
+  return rows[0] ? mapSession(rows[0]) : null;
+}
+
+export async function getEndTimeExtensionChecks(sessionId, newEndTime, client) {
+  const { rows } = await client.query(
+    `SELECT
+       $2::timestamptz > NOW() AS is_in_future,
+       $2::timestamptz > end_time AS is_after_current_end
+     FROM auction_session
+     WHERE session_id = $1`,
+    [sessionId, newEndTime],
+  );
+  return {
+    isInFuture: rows[0].is_in_future,
+    isAfterCurrentEnd: rows[0].is_after_current_end,
+  };
+}
+
+export async function upsertMonitor(adminId, sessionId, client) {
+  await client.query(
+    `INSERT INTO monitors (admin_id, session_id)
+     VALUES ($1, $2)
+     ON CONFLICT (admin_id, session_id) DO NOTHING`,
+    [adminId, sessionId],
+  );
+}
+
+export async function deleteMonitor(adminId, sessionId, client = pool) {
+  await client.query(
+    'DELETE FROM monitors WHERE admin_id = $1 AND session_id = $2',
+    [adminId, sessionId],
+  );
+}
+
+export async function hasAnyListing(sessionId, client) {
+  const { rows } = await client.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM auction_listing WHERE session_id = $1
+     ) AS has_listing`,
+    [sessionId],
+  );
+  return rows[0].has_listing;
+}
+
+export async function hasListingAtOrBelowDeposit(
+  sessionId,
+  depositAmount,
+  client,
+) {
+  const { rows } = await client.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM auction_listing
+       WHERE session_id = $1 AND starting_price <= $2::numeric
+     ) AS has_conflict`,
+    [sessionId, depositAmount],
+  );
+  return rows[0].has_conflict;
+}
+
+export async function updateDraftSession(
+  sessionId,
+  {
+    startTime = null,
+    endTime = null,
+    depositAmount = null,
+    sessionType = null,
+  },
+  client,
+) {
+  const { rows } = await client.query(
+    `UPDATE auction_session
+     SET start_time = COALESCE($2::timestamptz, start_time),
+         end_time = COALESCE($3::timestamptz, end_time),
+         deposit_amount = COALESCE($4::numeric, deposit_amount),
+         session_type = COALESCE($5, session_type)
+     WHERE session_id = $1
+     RETURNING ${SESSION_COLUMNS}`,
+    [sessionId, startTime, endTime, depositAmount, sessionType],
+  );
+  return rows[0] ? mapSession(rows[0]) : null;
+}
+
+export async function hasSessionLogHistory(sessionId, client) {
+  const { rows } = await client.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM session_log WHERE session_id = $1
+     ) AS has_history`,
+    [sessionId],
+  );
+  return rows[0].has_history;
+}
+
+export async function findLatestSessionAuditDescription(
+  sessionId,
+  actionType,
+  client = pool,
+) {
+  const { rows } = await client.query(
+    `SELECT a.action_description
+     FROM audit_log a
+     INNER JOIN session_log sl ON sl.log_id = a.log_id
+     WHERE sl.session_id = $1
+       AND a.action_type = $2
+     ORDER BY a.action_timestamp DESC, a.log_id DESC
+     LIMIT 1`,
+    [sessionId, actionType],
+  );
+  return rows[0]?.action_description ?? null;
+}
+
+export async function deleteSessionListings(sessionId, client) {
+  await client.query('DELETE FROM auction_listing WHERE session_id = $1', [
+    sessionId,
+  ]);
+}
+
+export async function deleteSession(sessionId, client) {
+  await client.query('DELETE FROM auction_session WHERE session_id = $1', [
+    sessionId,
+  ]);
+}
+
+export async function lockSessionListing(sessionId, listingId, client) {
+  const { rows } = await client.query(
+    `SELECT listing_id, lot_id, session_id, starting_price,
+            min_bid_increment, listing_status
+     FROM auction_listing
+     WHERE listing_id = $1 AND session_id = $2
+     FOR UPDATE`,
+    [listingId, sessionId],
+  );
+  return rows[0]
+    ? { ...mapListing(rows[0]), sessionId: rows[0].session_id }
+    : null;
+}
+
+export async function updateDraftListing(
+  sessionId,
+  listingId,
+  { startingPrice = null, minBidIncrement = null },
+  client,
+) {
+  const { rows } = await client.query(
+    `UPDATE auction_listing
+     SET starting_price = COALESCE($3::numeric, starting_price),
+         min_bid_increment = COALESCE($4::numeric, min_bid_increment)
+     WHERE listing_id = $1 AND session_id = $2
+     RETURNING listing_id, lot_id, session_id, starting_price,
+               min_bid_increment, listing_status`,
+    [listingId, sessionId, startingPrice, minBidIncrement],
+  );
+  return rows[0]
+    ? { ...mapListing(rows[0]), sessionId: rows[0].session_id }
+    : null;
+}
+
+export async function deleteListing(sessionId, listingId, client) {
+  await client.query(
+    'DELETE FROM auction_listing WHERE listing_id = $1 AND session_id = $2',
+    [listingId, sessionId],
+  );
 }
 
 export async function isPriceGreaterThanDeposit(price, deposit, client = pool) {
@@ -157,14 +402,35 @@ export async function readSessions(
      SELECT totals.total_items, s.session_id, s.start_time, s.end_time,
             s.session_status, s.deposit_amount, s.session_type, s.seller_id,
             COALESCE((
-              SELECT jsonb_agg(jsonb_build_object(
-                'listing_id', al.listing_id::text,
-                'lot_id', al.lot_id::text,
-                'lot_type', l.lot_type,
-                'starting_price', al.starting_price::text,
-                'min_bid_increment', al.min_bid_increment::text,
-                'listing_status', al.listing_status
-              ) ORDER BY al.listing_id)
+              SELECT jsonb_agg(
+                CASE
+                  WHEN $1::text = 'PUBLIC' THEN jsonb_build_object(
+                    'listing_id', al.listing_id::text,
+                    'lot_id', al.lot_id::text,
+                    'lot_type', l.lot_type,
+                    'starting_price', al.starting_price::text,
+                    'min_bid_increment', al.min_bid_increment::text,
+                    'listing_status', al.listing_status,
+                    'winning_price', al.winning_price::text,
+                    'win_date', al.win_date,
+                    'approval_status', al.approval_status
+                  )
+                  ELSE jsonb_build_object(
+                    'listing_id', al.listing_id::text,
+                    'lot_id', al.lot_id::text,
+                    'lot_type', l.lot_type,
+                    'starting_price', al.starting_price::text,
+                    'min_bid_increment', al.min_bid_increment::text,
+                    'listing_status', al.listing_status,
+                    'winner_bidder_id', al.winner_bidder_id::text,
+                    'winning_price', al.winning_price::text,
+                    'win_date', al.win_date,
+                    'approval_status', al.approval_status,
+                    'approval_date', al.approval_date
+                  )
+                END
+                ORDER BY al.listing_id
+              )
               FROM auction_listing al
               JOIN lot l ON l.lot_id = al.lot_id
               WHERE al.session_id = s.session_id
@@ -174,45 +440,18 @@ export async function readSessions(
      ORDER BY s.start_time, s.session_id`,
     [role, userId, sessionId, limit, offset],
   );
+  const includeSettlementFields = role !== 'PUBLIC';
   return {
     totalItems: Number(rows[0].total_items),
     items: rows
       .filter((row) => row.session_id !== null)
       .map((row) => ({
         ...mapSession(row),
-        listings: row.listings.map((listing) => ({
-          ...mapListing(listing),
-          lotType: listing.lot_type,
-        })),
+        listings: row.listings.map((listing) =>
+          mapSessionListing(listing, includeSettlementFields),
+        ),
       })),
   };
-}
-
-export async function hasInconsistentDeposits(sessionId, client) {
-  const { rows } = await client.query(
-    `SELECT (
-       EXISTS (
-         SELECT 1 FROM payment p
-         WHERE p.session_id = $1 AND p.payment_type = 'DEPOSIT'
-           AND (p.payment_status = 'PENDING' OR (
-             p.payment_status = 'PAID' AND NOT EXISTS (
-               SELECT 1 FROM participates_in pi
-               WHERE pi.session_id = p.session_id AND pi.bidder_id = p.bidder_id
-             )
-           ))
-       ) OR EXISTS (
-         SELECT 1 FROM participates_in pi
-         WHERE pi.session_id = $1 AND pi.refund_status = 'HELD'
-           AND NOT EXISTS (
-             SELECT 1 FROM payment p
-             WHERE p.session_id = pi.session_id AND p.bidder_id = pi.bidder_id
-               AND p.payment_type = 'DEPOSIT' AND p.payment_status = 'PAID'
-           )
-       )
-     ) AS invalid_payment_state`,
-    [sessionId],
-  );
-  return rows[0].invalid_payment_state;
 }
 
 export async function lockSessionListings(sessionId, client) {
@@ -291,5 +530,85 @@ export async function openScheduledListings(sessionId, client) {
     `UPDATE auction_listing SET listing_status = 'LIVE'
      WHERE session_id = $1 AND listing_status = 'SCHEDULED'`,
     [sessionId],
+  );
+}
+
+export async function findWinningBidsForListings(listingIds, client) {
+  if (listingIds.length === 0) {
+    return [];
+  }
+  const { rows } = await client.query(
+    `SELECT DISTINCT ON (listing_id)
+       listing_id,
+       bidder_id AS winner_bidder_id,
+       bid_amount AS winning_price
+     FROM bid
+     WHERE listing_id = ANY($1::bigint[])
+     ORDER BY listing_id ASC, bid_amount DESC, bid_timestamp ASC, bid_id ASC`,
+    [listingIds],
+  );
+  return rows.map((row) => ({
+    listingId: row.listing_id,
+    winnerBidderId: row.winner_bidder_id,
+    winningPrice: row.winning_price,
+  }));
+}
+
+export async function markListingsUnsold(listingIds, client) {
+  await client.query(
+    `UPDATE auction_listing
+     SET listing_status = 'UNSOLD'
+     WHERE listing_id = ANY($1::bigint[])
+       AND listing_status = 'LIVE'`,
+    [listingIds],
+  );
+}
+
+export async function markListingsPendingApproval(wonListings, client) {
+  const listingIds = wonListings.map(({ listingId }) => listingId);
+  const winnerBidderIds = wonListings.map(
+    ({ winnerBidderId }) => winnerBidderId,
+  );
+  const winningPrices = wonListings.map(({ winningPrice }) => winningPrice);
+
+  await client.query(
+    `UPDATE auction_listing al
+     SET
+       listing_status = 'PENDING_APPROVAL',
+       winner_bidder_id = v.winner_bidder_id,
+       winning_price = v.winning_price,
+       win_date = NOW(),
+       approval_status = 'PENDING'
+     FROM unnest($1::bigint[], $2::bigint[], $3::numeric[])
+       AS v(listing_id, winner_bidder_id, winning_price)
+     WHERE al.listing_id = v.listing_id
+       AND al.listing_status = 'LIVE'`,
+    [listingIds, winnerBidderIds, winningPrices],
+  );
+}
+
+export async function lockSessionParticipations(sessionId, client) {
+  await client.query(
+    `SELECT bidder_id
+     FROM participates_in
+     WHERE session_id = $1
+     ORDER BY bidder_id ASC
+     FOR UPDATE`,
+    [sessionId],
+  );
+}
+
+export async function markNonWinnerDepositsEligible(
+  sessionId,
+  winningBidderIds,
+  client,
+) {
+  await client.query(
+    `UPDATE participates_in
+     SET refund_status = 'ELIGIBLE'
+     WHERE session_id = $1
+       AND refund_status = 'HELD'
+       AND NOT (bidder_id = ANY($2::bigint[]))`,
+    [sessionId, winningBidderIds],
   );
 }

@@ -174,6 +174,30 @@ describe('PostgreSQL schema constraints and partial unique indexes', () => {
     ).rejects.toMatchObject({ code: '23514' });
   });
 
+  it('enforces ck_payment_payment_status including CANCELLED and rejecting unknown statuses', async () => {
+    const bidder = await createBidder();
+    const listing = await createListing();
+
+    await expect(
+      pool.query(
+        `INSERT INTO payment (payment_type, payment_status, amount, bidder_id, listing_id)
+         VALUES ('FINAL_BALANCE', 'CANCELLED', 7000.00, $1, $2)`,
+        [bidder.userId, listing.listingId],
+      ),
+    ).resolves.toMatchObject({ rowCount: 1 });
+
+    await expect(
+      pool.query(
+        `INSERT INTO payment (payment_type, payment_status, amount, bidder_id, listing_id)
+         VALUES ('DOWN_PAYMENT', 'VOID', 3000.00, $1, $2)`,
+        [bidder.userId, listing.listingId],
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'ck_payment_payment_status',
+    });
+  });
+
   it('enforces ck_audit_actor for ADMIN vs SYSTEM audit logs', async () => {
     const admin = await createAdmin();
 

@@ -1,6 +1,10 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool } from '../../src/db/pool.js';
-import { listPublicTables, runTestMigrations } from '../helpers/db.js';
+import {
+  listPublicTables,
+  resetDatabase,
+  runTestMigrations,
+} from '../helpers/db.js';
 
 const EXPECTED_TABLES = [
   'admin',
@@ -32,6 +36,8 @@ const AUTH_MIGRATION = '1797086273082_add-auth-sessions';
 const DEFAULTED_MIGRATION = '1797257974454_add-defaulted-account-status';
 const BIDDING_MIGRATION = '1797318536855_add-bidding-rules';
 const INVENTORY_MIGRATION = '1797442170266_add-inventory-constraints';
+const CANCELLED_PAYMENT_MIGRATION =
+  '1797467638060_add-cancelled-payment-status';
 
 const AUTH_INDEXES = [
   'idx_user_sessions_expires_at',
@@ -142,6 +148,32 @@ async function expectInventoryConstraints() {
   expect(indexDef).toContain('lower(chassis_number)');
 }
 
+async function listPaymentStatusChecks() {
+  const { rows } = await pool.query(
+    `SELECT conname, pg_get_constraintdef(oid) AS definition
+     FROM pg_constraint
+     WHERE contype = 'c'
+       AND conname = ANY($1::text[])
+     ORDER BY conname`,
+    [['ck_payment_payment_status', 'payment_payment_status_check']],
+  );
+  return rows;
+}
+
+async function expectCancelledPaymentStatusCheck() {
+  const checks = await listPaymentStatusChecks();
+  expect(checks.map((c) => c.conname)).toEqual(['ck_payment_payment_status']);
+  expect(checks[0].definition).toContain("'CANCELLED'");
+}
+
+async function expectLegacyPaymentStatusCheck() {
+  const checks = await listPaymentStatusChecks();
+  expect(checks.map((c) => c.conname)).toEqual([
+    'payment_payment_status_check',
+  ]);
+  expect(checks[0].definition).not.toContain("'CANCELLED'");
+}
+
 async function listAppliedMigrations() {
   const { rows } = await pool.query('SELECT name FROM pgmigrations ORDER BY id DESC');
   return rows.map((row) => row.name);
@@ -160,6 +192,11 @@ async function rollbackTo(name, { includeTarget = true } = {}) {
 }
 
 describe('SQL migrations (up -> down -> up)', () => {
+  beforeEach(async () => {
+    await runTestMigrations('up');
+    await resetDatabase();
+  });
+
   afterAll(async () => {
     await runTestMigrations('up');
     await pool.end();
@@ -271,5 +308,97 @@ describe('SQL migrations (up -> down -> up)', () => {
     await expectInventoryConstraints();
     expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
     await expectBiddingIndex();
+  });
+
+  it('rolls back and re-applies the cancelled payment status migration on its own', async () => {
+    await runTestMigrations('up');
+    await expectCancelledPaymentStatusCheck();
+
+    await rollbackTo(CANCELLED_PAYMENT_MIGRATION);
+    expect(await listPublicTables()).toEqual(EXPECTED_TABLES);
+    await expectLegacyPaymentStatusCheck();
+
+    await runTestMigrations('up');
+    await expectCancelledPaymentStatusCheck();
+  });
+
+  it('refuses to roll back the cancelled payment status migration while a CANCELLED payment exists', async () => {
+    await runTestMigrations('up');
+    await rollbackTo(CANCELLED_PAYMENT_MIGRATION, { includeTarget: false });
+    expect((await listAppliedMigrations())[0]).toBe(
+      CANCELLED_PAYMENT_MIGRATION,
+    );
+    await expectCancelledPaymentStatusCheck();
+
+    const userRes = await pool.query(
+      `INSERT INTO users (user_role, email, username, password)
+       VALUES ('BIDDER', 'cancelled-down@example.test', 'cancelled_down', 'hash')
+       RETURNING user_id`,
+    );
+    const bidderId = userRes.rows[0].user_id;
+    await pool.query(
+      `INSERT INTO bidder (user_id, user_role, bidder_type, verification_status)
+       VALUES ($1, 'BIDDER', 'INDIVIDUAL', 'VERIFIED')`,
+      [bidderId],
+    );
+    const sellerRes = await pool.query(
+      `INSERT INTO users (user_role, email, username, password)
+       VALUES ('SELLER', 'cancelled-seller@example.test', 'cancelled_seller', 'hash')
+       RETURNING user_id`,
+    );
+    const sellerId = sellerRes.rows[0].user_id;
+    await pool.query(
+      `INSERT INTO seller (user_id, user_role, fname, lname, national_id, department, employee_code)
+       VALUES ($1, 'SELLER', 'S', 'U', '29901010000099', 'Customs', 'EMP-99')`,
+      [sellerId],
+    );
+    const sessionRes = await pool.query(
+      `INSERT INTO auction_session (start_time, end_time, deposit_amount, session_type, seller_id)
+       VALUES (NOW() + INTERVAL '1 hour', NOW() + INTERVAL '2 hours', 1000, 'SINGLE_VEHICLES', $1)
+       RETURNING session_id`,
+      [sellerId],
+    );
+    const sessionId = sessionRes.rows[0].session_id;
+    const lotRes = await pool.query(
+      `INSERT INTO lot (lot_type) VALUES ('SINGLE') RETURNING lot_id`,
+    );
+    const lotId = lotRes.rows[0].lot_id;
+    const listingRes = await pool.query(
+      `INSERT INTO auction_listing (starting_price, min_bid_increment, lot_id, session_id)
+       VALUES (5000, 100, $1, $2) RETURNING listing_id`,
+      [lotId, sessionId],
+    );
+    const listingId = listingRes.rows[0].listing_id;
+    const paymentRes = await pool.query(
+      `INSERT INTO payment (payment_type, payment_status, amount, bidder_id, listing_id)
+       VALUES ('FINAL_BALANCE', 'CANCELLED', 3500.00, $1, $2)
+       RETURNING payment_id`,
+      [bidderId, listingId],
+    );
+
+    try {
+      await expect(runTestMigrations('down', { count: 1 })).rejects.toThrow();
+      expect((await listAppliedMigrations())[0]).toBe(
+        CANCELLED_PAYMENT_MIGRATION,
+      );
+      await expectCancelledPaymentStatusCheck();
+    } finally {
+      await pool.query('DELETE FROM payment WHERE payment_id = $1', [
+        paymentRes.rows[0].payment_id,
+      ]);
+      await pool.query('DELETE FROM auction_listing WHERE listing_id = $1', [
+        listingId,
+      ]);
+      await pool.query('DELETE FROM lot WHERE lot_id = $1', [lotId]);
+      await pool.query('DELETE FROM auction_session WHERE session_id = $1', [
+        sessionId,
+      ]);
+      await pool.query('DELETE FROM seller WHERE user_id = $1', [sellerId]);
+      await pool.query('DELETE FROM bidder WHERE user_id = $1', [bidderId]);
+      await pool.query('DELETE FROM users WHERE user_id = ANY($1::bigint[])', [
+        [bidderId, sellerId],
+      ]);
+      await runTestMigrations('up');
+    }
   });
 });

@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { BIDDER_TYPES, SESSION_STATUSES, SESSION_TYPES, SESSION_TYPE_VALUES } from '../../config/constants.js';
 import { withTransaction } from '../../db/pool.js';
 import { AppError } from '../../errors/AppError.js';
 import { buildPaginationMeta } from '../../utils/common.schema.js';
+import { createSimulatedPaymentDetails } from '../../utils/simulated-payment.js';
 import * as repository from './participations.repository.js';
 
 export async function checkEligibility(bidderId, sessionId, client) {
@@ -27,11 +27,6 @@ export async function checkEligibility(bidderId, sessionId, client) {
   return { eligible: reasons.length === 0, reasons };
 }
 
-// Local simulation only: no external provider or real funds are involved.
-function simulatePayment() {
-  return { paymentMethod: 'SIMULATED', transactionReference: `SIM-${randomUUID()}` };
-}
-
 function ensureRegistrationOpen(session) {
   if (!session) throw new AppError(404, 'Auction session not found');
   if (session.hasEnded) throw new AppError(409, 'Auction session has ended');
@@ -54,7 +49,7 @@ export async function registerForSession(bidderId, sessionId) {
     if (!registration) throw new AppError(409, 'Bidder already registered');
 
     const payment = await repository.insertDeposit({
-      bidderId, sessionId, amount: session.depositAmount, ...simulatePayment(),
+      bidderId, sessionId, amount: session.depositAmount, ...createSimulatedPaymentDetails(),
     }, client);
     if (!payment) throw new AppError(409, 'A deposit already exists for this session');
     return { registration, payment };
