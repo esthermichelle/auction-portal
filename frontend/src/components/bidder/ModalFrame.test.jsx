@@ -56,21 +56,68 @@ describe('ModalFrame', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('traps initial Shift+Tab from the dialog card to the last focusable control', () => {
+    renderModal();
+    const dialog = screen.getByRole('dialog');
+    const inside = screen.getByText('Inside');
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(inside);
+  });
+
+  it('keeps focus on the dialog when Tab is pressed with no focusable controls', () => {
+    render(
+      <ModalFrame labelledBy="t" onClose={vi.fn()} open>
+        <h2 id="t">Empty</h2>
+      </ModalFrame>,
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(document.activeElement).toBe(dialog);
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(dialog);
+  });
+
   it('closes on Escape when dismissible and restores focus to the trigger', () => {
     const onClose = vi.fn();
-    render(
+    const { rerender } = render(
       <div>
         <button type="button">Trigger</button>
-        <ModalFrame open onClose={onClose} labelledBy="t">
+        <ModalFrame labelledBy="t" onClose={onClose} open={false}>
           <input aria-label="Field" />
         </ModalFrame>
       </div>,
     );
     const trigger = screen.getByText('Trigger');
     trigger.focus();
-    // Re-open scenario is covered by effect cleanup; simply verify Escape.
+    expect(document.activeElement).toBe(trigger);
+
+    rerender(
+      <div>
+        <button type="button">Trigger</button>
+        <ModalFrame labelledBy="t" onClose={onClose} open>
+          <input aria-label="Field" />
+        </ModalFrame>
+      </div>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(trigger).toBeTruthy();
+
+    rerender(
+      <div>
+        <button type="button">Trigger</button>
+        <ModalFrame labelledBy="t" onClose={onClose} open={false}>
+          <input aria-label="Field" />
+        </ModalFrame>
+      </div>,
+    );
+    expect(document.activeElement).toBe(trigger);
   });
 });

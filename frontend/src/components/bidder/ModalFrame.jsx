@@ -53,15 +53,23 @@ export function ModalFrame({
         ),
       );
 
-      if (focusable.length === 0) return;
-
+      if (focusable.length === 0) {
+        event.preventDefault();
+        cardRef.current.focus();
+        return;
+      }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const isCardOrOutside =
+        active === cardRef.current || !cardRef.current.contains(active);
 
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      if (event.shiftKey) {
+        if (isCardOrOutside || active === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (isCardOrOutside || active === last) {
         event.preventDefault();
         first.focus();
       }
