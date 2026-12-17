@@ -1,47 +1,60 @@
-import React, { useId, useState } from "react";
-import { ModalFrame } from "../ModalFrame.jsx";
+import React, { useId, useState } from 'react';
+import { ModalFrame } from '../ModalFrame.jsx';
+
 export function ConfirmActionModal({
   open,
   title,
   description,
-  confirmLabel = "Confirm",
-  tone = "danger",
+  confirmLabel = 'Confirm',
+  tone = 'danger',
   requireReason = false,
   showReason = false,
   showEndTime = false,
   endTimeRequired = false,
   submitting = false,
-  error = "",
+  error = '',
   onCancel,
   onConfirm,
 }) {
   const headingId = useId();
-  const [reason, setReason] = useState("");
-  const [end, setEnd] = useState("");
-  const [localError, setLocalError] = useState("");
+  const [reason, setReason] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [localError, setLocalError] = useState('');
+
   if (!open) return null;
-  function submit(e) {
-    e.preventDefault();
+
+  function handleSubmit(event) {
+    event.preventDefault();
     if (submitting) return;
-    const value = reason.trim();
-    if (requireReason && !value) {
-      setLocalError("Reason is required.");
+
+    const trimmedReason = reason.trim();
+    if (requireReason && !trimmedReason) {
+      setLocalError('Reason is required.');
       return;
     }
-    if (value.length > 500) {
-      setLocalError("Reason must be 500 characters or fewer.");
+    if (trimmedReason.length > 500) {
+      setLocalError('Reason must be 500 characters or fewer.');
       return;
     }
-    if (showEndTime && endTimeRequired && !end) {
-      setLocalError("A new end date and time is required.");
+    if (showEndTime && endTimeRequired && !endTime) {
+      setLocalError('A new end date and time is required.');
       return;
     }
-    setLocalError("");
-    onConfirm?.({
-      reason: value,
-      newEndTime: end ? new Date(end).toISOString() : undefined,
-    });
+
+    let newEndTime;
+    if (showEndTime && endTime) {
+      const parsedEndTime = new Date(endTime);
+      if (Number.isNaN(parsedEndTime.getTime())) {
+        setLocalError('Enter a valid new end date and time.');
+        return;
+      }
+      newEndTime = parsedEndTime.toISOString();
+    }
+
+    setLocalError('');
+    onConfirm?.({ reason: trimmedReason, newEndTime });
   }
+
   return (
     <ModalFrame
       open={open}
@@ -50,67 +63,50 @@ export function ConfirmActionModal({
       labelledBy={headingId}
     >
       <h2 id={headingId}>{title}</h2>
-      {description && <p className="table-sub">{description}</p>}
-      <form
-        onSubmit={submit}
-        className="admin-confirm-form"
-        aria-busy={submitting}
-      >
+      {description && <p className='table-sub'>{description}</p>}
+      <form onSubmit={handleSubmit} className='admin-confirm-form' aria-busy={submitting}>
         {showEndTime && (
-          <label className="admin-field">
-            <span>New end time{endTimeRequired ? " *" : " (optional)"}</span>
+          <label className='admin-field'>
+            <span>New end time{endTimeRequired ? ' *' : ' (optional)'}</span>
             <input
-              type="datetime-local"
-              value={end}
+              type='datetime-local'
+              value={endTime}
               disabled={submitting}
-              onChange={(e) => {
-                setEnd(e.target.value);
-                setLocalError("");
+              onChange={(event) => {
+                setEndTime(event.target.value);
+                setLocalError('');
               }}
             />
           </label>
         )}
         {(showReason || requireReason) && (
-          <label className="admin-field">
-            <span>Reason{requireReason ? " *" : " (optional)"}</span>
+          <label className='admin-field'>
+            <span>Reason{requireReason ? ' *' : ' (optional)'}</span>
             <textarea
               rows={3}
               maxLength={500}
               value={reason}
               disabled={submitting}
-              placeholder="Enter justification (max 500 characters)"
-              onChange={(e) => {
-                setReason(e.target.value);
-                setLocalError("");
+              placeholder='Enter justification (max 500 characters)'
+              onChange={(event) => {
+                setReason(event.target.value);
+                setLocalError('');
               }}
             />
           </label>
         )}
-        {localError && (
-          <p className="alert alert--error" role="alert">
-            {localError}
-          </p>
-        )}
-        {error && (
-          <p className="alert alert--error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn--outline"
-            onClick={onCancel}
-            disabled={submitting}
-          >
+        {localError && <p className='alert alert--error' role='alert'>{localError}</p>}
+        {error && <p className='alert alert--error' role='alert'>{error}</p>}
+        <div className='modal-actions'>
+          <button type='button' className='btn btn--outline' onClick={onCancel} disabled={submitting}>
             Cancel
           </button>
           <button
-            type="submit"
-            className={`btn ${tone === "danger" ? "btn--danger" : tone === "gold" ? "btn--gold" : "btn--primary"}`}
+            type='submit'
+            className={`btn ${tone === 'danger' ? 'btn--danger' : tone === 'gold' ? 'btn--gold' : 'btn--primary'}`}
             disabled={submitting}
           >
-            {submitting ? "Processing…" : confirmLabel}
+            {submitting ? 'Processing…' : confirmLabel}
           </button>
         </div>
       </form>

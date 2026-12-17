@@ -1,15 +1,15 @@
-import { apiRequest } from "./client.js";
+import { apiRequest } from './client.js';
 export function isAdminMockMode() {
   return (
-    Boolean(import.meta.env?.DEV) && import.meta.env.VITE_ADMIN_MOCK === "true"
+    Boolean(import.meta.env?.DEV) && import.meta.env.VITE_ADMIN_MOCK === 'true'
   );
 }
 export const ADMIN_DEMO_BANNER =
-  "DEMO MODE — Admin settlement actions, escalations, defaults processing and user queue are simulated. No real records are modified.";
+  'DEMO MODE — Admin settlement actions, escalations, defaults processing and user queue are simulated. No real records are modified.';
 export class ApiNotImplementedError extends Error {
   constructor(message) {
     super(message);
-    this.name = "ApiNotImplementedError";
+    this.name = 'ApiNotImplementedError';
   }
 }
 const missing = (path) =>
@@ -19,130 +19,139 @@ const missing = (path) =>
 async function mock() {
   if (!import.meta.env.DEV)
     throw new ApiNotImplementedError(
-      "Mock mode is disabled in production builds.",
+      'Mock mode is disabled in production builds.',
     );
-  return (await import("./adminMock.js")).mockAdminApi;
+  return (await import('./adminMock.js')).mockAdminApi;
 }
 export const ADMIN_SESSION_STATUSES = [
-  "DRAFT",
-  "PENDING_APPROVAL",
-  "SCHEDULED",
-  "LIVE",
-  "SUSPENDED",
-  "CLOSED",
-  "CANCELLED",
+  'DRAFT',
+  'PENDING_APPROVAL',
+  'SCHEDULED',
+  'LIVE',
+  'SUSPENDED',
+  'CLOSED',
+  'CANCELLED',
 ];
 export const ADMIN_SETTABLE_ACCOUNT_STATUSES = [
-  "ACTIVE",
-  "SUSPENDED",
-  "BANNED",
+  'ACTIVE',
+  'SUSPENDED',
+  'BANNED',
 ];
-export const AUDIT_LOG_TYPES = ["USER", "SESSION"];
-export const AUDIT_ACTOR_TYPES = ["ADMIN", "SYSTEM"];
+export const AUDIT_LOG_TYPES = ['USER', 'SESSION'];
+export const AUDIT_ACTOR_TYPES = ['ADMIN', 'SYSTEM'];
 export const AUDIT_ACTION_TYPES = [
-  "BOOTSTRAP_ADMIN",
-  "CREATE_ADMIN",
-  "CREATE_SELLER",
-  "SUSPEND_USER",
-  "REACTIVATE_USER",
-  "BAN_USER",
-  "RESTORE_BANNED_USER",
-  "RESTORE_DEFAULTED_USER",
-  "AUTO_DEFAULT_BIDDER",
-  "APPROVE_BIDDER_VERIFICATION",
-  "REJECT_BIDDER_VERIFICATION",
-  "EXPIRE_DEALER_TAX_CARD",
-  "REFUND_DEPOSIT",
-  "APPROVE_SESSION",
-  "RETURN_SESSION_TO_DRAFT",
-  "OPEN_SESSION",
-  "SUSPEND_SESSION",
-  "RESUME_SESSION",
-  "EXTEND_SESSION",
-  "CANCEL_SESSION",
-  "CLOSE_SESSION",
+  'BOOTSTRAP_ADMIN',
+  'CREATE_ADMIN',
+  'CREATE_SELLER',
+  'SUSPEND_USER',
+  'REACTIVATE_USER',
+  'BAN_USER',
+  'RESTORE_BANNED_USER',
+  'RESTORE_DEFAULTED_USER',
+  'AUTO_DEFAULT_BIDDER',
+  'APPROVE_BIDDER_VERIFICATION',
+  'REJECT_BIDDER_VERIFICATION',
+  'EXPIRE_DEALER_TAX_CARD',
+  'REFUND_DEPOSIT',
+  'APPROVE_SESSION',
+  'RETURN_SESSION_TO_DRAFT',
+  'OPEN_SESSION',
+  'SUSPEND_SESSION',
+  'RESUME_SESSION',
+  'EXTEND_SESSION',
+  'CANCEL_SESSION',
+  'CLOSE_SESSION',
 ];
-const id = (v) => (v == null ? null : String(v));
-export function normalizeManagedSession(r) {
-  if (!r || typeof r !== "object") return null;
-  const sessionId = id(r.sessionId ?? r.session_id ?? r.id);
+const toNullableId = (value) => (value == null ? null : String(value));
+const SESSION_ACTION_PATHS = {
+  approveSession: 'approve',
+  returnSession: 'return',
+  suspendSession: 'suspend',
+  resumeSession: 'resume',
+  extendSession: 'extend',
+  cancelSession: 'cancel',
+  closeSession: 'close',
+};
+export function normalizeManagedSession(record) {
+  if (!record || typeof record !== 'object') return null;
+  const sessionId = toNullableId(record.sessionId ?? record.session_id ?? record.id);
   return {
     sessionId,
-    title: r.title ? String(r.title) : `Session #${sessionId}`,
-    sellerId: id(r.sellerId ?? r.seller_id),
-    sellerName: r.sellerName ?? r.sellerEmail ?? r.seller?.username ?? null,
-    sessionType: r.sessionType ?? r.session_type ?? null,
+    title: record.title ? String(record.title) : `Session #${sessionId}`,
+    sellerId: toNullableId(record.sellerId ?? record.seller_id),
+    sellerName: record.sellerName ?? record.sellerEmail ?? record.seller?.username ?? null,
+    sessionType: record.sessionType ?? record.session_type ?? null,
     status: String(
-      r.sessionStatus ?? r.session_status ?? r.status ?? "DRAFT",
+      record.sessionStatus ?? record.session_status ?? record.status ?? 'DRAFT',
     ).toUpperCase(),
-    startTime: r.startTime ?? r.start_time ?? null,
-    endTime: r.endTime ?? r.end_time ?? null,
+    startTime: record.startTime ?? record.start_time ?? null,
+    endTime: record.endTime ?? record.end_time ?? null,
     depositAmount:
-      r.depositAmount != null || r.deposit_amount != null
-        ? Number(r.depositAmount ?? r.deposit_amount)
+      record.depositAmount != null || record.deposit_amount != null
+        ? Number(record.depositAmount ?? record.deposit_amount)
         : null,
     listingCount: Number(
-      r.listingCount ?? r.listing_count ?? r.listings?.length ?? 0,
+      record.listingCount ?? record.listing_count ?? record.listings?.length ?? 0,
     ),
-    bidCount: Number(r.bidCount ?? r.bid_count ?? 0),
+    bidCount: Number(record.bidCount ?? record.bid_count ?? 0),
   };
 }
 export function normalizeAdminUser(raw) {
-  if (!raw || typeof raw !== "object") return null;
+  if (!raw || typeof raw !== 'object') return null;
   const root = raw.user ?? raw;
-  const u =
-    root.profile && typeof root.profile === "object"
+  const user =
+    root.profile && typeof root.profile === 'object'
       ? { ...root, ...root.profile }
       : root;
   return {
-    ...u,
-    userId: id(u.userId ?? u.user_id ?? u.id),
-    userRole: String(u.userRole ?? u.user_role ?? "").toUpperCase(),
+    ...user,
+    userId: toNullableId(user.userId ?? user.user_id ?? user.id),
+    userRole: String(user.userRole ?? user.user_role ?? '').toUpperCase(),
     accountStatus: String(
-      u.accountStatus ?? u.account_status ?? "ACTIVE",
+      user.accountStatus ?? user.account_status ?? 'ACTIVE',
     ).toUpperCase(),
-    verificationStatus: u.verificationStatus ?? u.verification_status ?? null,
-    bidderType: u.bidderType ?? u.bidder_type ?? null,
-    companyName: u.companyName ?? u.company_name ?? null,
-    taxCardExpiryDate: u.taxCardExpiryDate ?? u.tax_card_expiry_date ?? null,
-    createdAt: u.createdAt ?? u.created_at ?? null,
+    verificationStatus: user.verificationStatus ?? user.verification_status ?? null,
+    bidderType: user.bidderType ?? user.bidder_type ?? null,
+    companyName: user.companyName ?? user.company_name ?? null,
+    taxCardExpiryDate: user.taxCardExpiryDate ?? user.tax_card_expiry_date ?? null,
+    createdAt: user.createdAt ?? user.created_at ?? null,
   };
 }
-export function normalizeAuditLog(r) {
-  if (!r || typeof r !== "object") return null;
+export function normalizeAuditLog(record) {
+  if (!record || typeof record !== 'object') return null;
   return {
-    logId: id(r.logId ?? r.log_id ?? r.id),
-    logType: String(r.logType ?? r.log_type ?? "").toUpperCase(),
-    actorType: String(r.actorType ?? r.actor_type ?? "").toUpperCase(),
-    actionType: String(r.actionType ?? r.action_type ?? "").toUpperCase(),
-    adminId: id(r.adminId ?? r.admin_id),
-    targetUserId: id(r.targetUserId ?? r.target_user_id),
-    sessionId: id(r.sessionId ?? r.session_id),
+    logId: toNullableId(record.logId ?? record.log_id ?? record.id),
+    logType: String(record.logType ?? record.log_type ?? '').toUpperCase(),
+    actorType: String(record.actorType ?? record.actor_type ?? '').toUpperCase(),
+    actionType: String(record.actionType ?? record.action_type ?? '').toUpperCase(),
+    adminId: toNullableId(record.adminId ?? record.admin_id),
+    targetUserId: toNullableId(record.targetUserId ?? record.target_user_id),
+    sessionId: toNullableId(record.sessionId ?? record.session_id),
     previousStatus:
-      r.previousStatus ??
-      r.previousAccountStatus ??
-      r.previousSessionStatus ??
-      r.previous_account_status ??
-      r.previous_session_status ??
+      record.previousStatus ??
+      record.previousAccountStatus ??
+      record.previousSessionStatus ??
+      record.previous_account_status ??
+      record.previous_session_status ??
       null,
     newStatus:
-      r.newStatus ??
-      r.newAccountStatus ??
-      r.newSessionStatus ??
-      r.new_account_status ??
-      r.new_session_status ??
+      record.newStatus ??
+      record.newAccountStatus ??
+      record.newSessionStatus ??
+      record.new_account_status ??
+      record.new_session_status ??
       null,
-    reason: r.reason ?? null,
-    createdAt: r.createdAt ?? r.created_at ?? r.timestamp ?? null,
-    raw: r,
+    reason: record.reason ?? null,
+    createdAt: record.createdAt ?? record.created_at ?? record.timestamp ?? null,
+    raw: record,
   };
 }
-const query = (o) => {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(o || {}))
-    if (v != null && String(v).trim()) p.set(k, String(v).trim());
-  const s = p.toString();
-  return s ? `?${s}` : "";
+const query = (options) => {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(options || {}))
+    if (value != null && String(value).trim()) searchParams.set(key, String(value).trim());
+  const serialized = searchParams.toString();
+  return serialized ? `?${serialized}` : '';
 };
 export async function fetchManagedSessions({
   page = 1,
@@ -151,140 +160,140 @@ export async function fetchManagedSessions({
 } = {}) {
   if (isAdminMockMode())
     return (await mock()).fetchManagedSessions({ page, limit });
-  const b = await apiRequest(`/api/sessions/manage${query({ page, limit })}`, {
+  const response = await apiRequest(`/api/sessions/manage${query({ page, limit })}`, {
     signal,
   });
   return {
-    data: (b?.data ?? b?.items ?? b ?? [])
+    data: (response?.data ?? response?.items ?? response ?? [])
       .map(normalizeManagedSession)
       .filter(Boolean),
-    pagination: b?.pagination ?? null,
+    pagination: response?.pagination ?? null,
   };
 }
-async function sessionAction(name, idValue, payload, method = "POST") {
+async function sessionAction(name, idValue, payload, method = 'POST') {
   if (isAdminMockMode())
     return (await mock())[name](
       idValue,
       ...(payload === undefined ? [] : [payload]),
     );
-  const b = await apiRequest(
-    `/api/sessions/${encodeURIComponent(idValue)}/${name === "approveSession" ? "approve" : name === "returnSession" ? "return" : name === "suspendSession" ? "suspend" : name === "resumeSession" ? "resume" : name === "extendSession" ? "extend" : name === "cancelSession" ? "cancel" : "close"}`,
+  const response = await apiRequest(
+    `/api/sessions/${encodeURIComponent(idValue)}/${SESSION_ACTION_PATHS[name] ?? 'close'}`,
     { method, ...(payload === undefined ? {} : { body: payload }) },
   );
-  return normalizeManagedSession(b?.session ?? b);
+  return normalizeManagedSession(response?.session ?? response);
 }
-export const closeSession = (i, r = "") =>
+export const closeSession = (sessionId, reason = '') =>
   isAdminMockMode()
-    ? mock().then((m) => m.closeSession(i, r))
-    : Promise.reject(missing("POST /api/sessions/:id/close"));
-export const approveSession = (i) => sessionAction("approveSession", i);
-export const returnSession = (i, reason) =>
+    ? mock().then((mockApi) => mockApi.closeSession(sessionId, reason))
+    : Promise.reject(missing('POST /api/sessions/:id/close'));
+export const approveSession = (userId) => sessionAction('approveSession', userId);
+export const returnSession = (userId, reason) =>
   isAdminMockMode()
-    ? mock().then((api) => api.returnSession(i, reason))
-    : sessionAction("returnSession", i, { reason });
-export const suspendSession = (i, reason) =>
+    ? mock().then((api) => api.returnSession(userId, reason))
+    : sessionAction('returnSession', userId, { reason });
+export const suspendSession = (userId, reason) =>
   isAdminMockMode()
-    ? mock().then((api) => api.suspendSession(i, reason))
-    : sessionAction("suspendSession", i, { reason });
-export async function resumeSession(i, { reason, newEndTime } = {}) {
+    ? mock().then((api) => api.suspendSession(userId, reason))
+    : sessionAction('suspendSession', userId, { reason });
+export async function resumeSession(userId, { reason, newEndTime } = {}) {
   if (isAdminMockMode())
-    return (await mock()).resumeSession(i, { reason, newEndTime });
+    return (await mock()).resumeSession(userId, { reason, newEndTime });
   const body = {};
   if (reason?.trim()) body.reason = reason.trim();
   if (newEndTime?.trim()) body.newEndTime = newEndTime.trim();
-  return sessionAction("resumeSession", i, body);
+  return sessionAction('resumeSession', userId, body);
 }
-export const extendSession = (i, p) =>
-  sessionAction("extendSession", i, p, "PATCH");
-export const cancelSession = (i, reason) =>
+export const extendSession = (userId, payload) =>
+  sessionAction('extendSession', userId, payload, 'PATCH');
+export const cancelSession = (userId, reason) =>
   isAdminMockMode()
-    ? mock().then((api) => api.cancelSession(i, reason))
-    : sessionAction("cancelSession", i, { reason });
+    ? mock().then((api) => api.cancelSession(userId, reason))
+    : sessionAction('cancelSession', userId, { reason });
 export async function fetchEscalatedApprovals() {
   if (isAdminMockMode()) return (await mock()).fetchEscalatedApprovals();
-  throw missing("GET /api/admin/escalated-approvals");
+  throw missing('GET /api/admin/escalated-approvals');
 }
-export async function adminApproveWin(i, r = "") {
-  if (isAdminMockMode()) return (await mock()).adminApproveWin(i, r);
+export async function adminApproveWin(listingId, reason = '') {
+  if (isAdminMockMode()) return (await mock()).adminApproveWin(listingId, reason);
   throw missing(
-    "POST /api/listings/:listingId/approve-winner (ADMIN override)",
+    'POST /api/listings/:listingId/approve-winner (ADMIN override)',
   );
 }
-export async function adminRejectWin(i, r = "") {
-  if (isAdminMockMode()) return (await mock()).adminRejectWin(i, r);
-  throw missing("POST /api/listings/:listingId/reject-winner (ADMIN override)");
+export async function adminRejectWin(listingId, reason = '') {
+  if (isAdminMockMode()) return (await mock()).adminRejectWin(listingId, reason);
+  throw missing('POST /api/listings/:listingId/reject-winner (ADMIN override)');
 }
 export async function previewOverdueDefaults() {
   if (isAdminMockMode()) return (await mock()).previewOverdueDefaults();
-  throw missing("GET /api/payments/overdue-defaults/preview");
+  throw missing('GET /api/payments/overdue-defaults/preview');
 }
 export async function processOverdueDefaults() {
   if (isAdminMockMode()) return (await mock()).processOverdueDefaults();
-  throw missing("POST /api/payments/process-defaults");
+  throw missing('POST /api/payments/process-defaults');
 }
 export async function fetchAdminUsers(filters = {}, opts = {}) {
   if (isAdminMockMode()) return (await mock()).fetchAdminUsers(filters);
   try {
-    const b = await apiRequest(
+    const response = await apiRequest(
       `/api/users${query({ page: 1, limit: 50, ...filters })}`,
       { signal: opts.signal },
     );
-    return (b?.data ?? b?.items ?? b ?? [])
+    return (response?.data ?? response?.items ?? response ?? [])
       .map(normalizeAdminUser)
       .filter(Boolean);
   } catch (error) {
-    if (error?.status === 404) throw missing("GET /api/users");
+    if (error?.status === 404) throw missing('GET /api/users');
     throw error;
   }
 }
-export async function fetchUserById(i, { signal } = {}) {
-  if (isAdminMockMode()) return (await mock()).fetchUserById(i);
+export async function fetchUserById(userId, { signal } = {}) {
+  if (isAdminMockMode()) return (await mock()).fetchUserById(userId);
   return normalizeAdminUser(
-    await apiRequest(`/api/users/${encodeURIComponent(i)}`, { signal }),
+    await apiRequest(`/api/users/${encodeURIComponent(userId)}`, { signal }),
   );
 }
 export async function updateBidderVerification(
-  i,
+  userId,
   { verificationStatus, reason },
 ) {
   if (isAdminMockMode())
-    return (await mock()).updateBidderVerification(i, {
+    return (await mock()).updateBidderVerification(userId, {
       verificationStatus,
       reason,
     });
   const body = { verificationStatus };
   if (reason?.trim()) body.reason = reason.trim();
   return normalizeAdminUser(
-    await apiRequest(`/api/users/${encodeURIComponent(i)}/verification`, {
-      method: "PATCH",
+    await apiRequest(`/api/users/${encodeURIComponent(userId)}/verification`, {
+      method: 'PATCH',
       body,
     }),
   );
 }
-export async function updateUserAccountStatus(i, { accountStatus, reason }) {
+export async function updateUserAccountStatus(userId, { accountStatus, reason }) {
   if (isAdminMockMode())
-    return (await mock()).updateUserAccountStatus(i, { accountStatus, reason });
+    return (await mock()).updateUserAccountStatus(userId, { accountStatus, reason });
   return normalizeAdminUser(
-    await apiRequest(`/api/users/${encodeURIComponent(i)}/status`, {
-      method: "PATCH",
+    await apiRequest(`/api/users/${encodeURIComponent(userId)}/status`, {
+      method: 'PATCH',
       body: { accountStatus, reason: reason.trim() },
     }),
   );
 }
 export async function fetchAuditLogs(filters = {}, opts = {}) {
   if (isAdminMockMode()) return (await mock()).fetchAuditLogs(filters);
-  const b = await apiRequest(`/api/audit-logs${query(filters)}`, {
+  const response = await apiRequest(`/api/audit-logs${query(filters)}`, {
     signal: opts.signal,
   });
   return {
-    data: (b?.data ?? []).map(normalizeAuditLog).filter(Boolean),
-    pagination: b?.pagination ?? null,
+    data: (response?.data ?? []).map(normalizeAuditLog).filter(Boolean),
+    pagination: response?.pagination ?? null,
   };
 }
-export async function fetchAuditLogById(i, { signal } = {}) {
-  if (isAdminMockMode()) return (await mock()).fetchAuditLogById(i);
-  const b = await apiRequest(`/api/audit-logs/${encodeURIComponent(i)}`, {
+export async function fetchAuditLogById(userId, { signal } = {}) {
+  if (isAdminMockMode()) return (await mock()).fetchAuditLogById(userId);
+  const response = await apiRequest(`/api/audit-logs/${encodeURIComponent(userId)}`, {
     signal,
   });
-  return normalizeAuditLog(b?.auditLog ?? b);
+  return normalizeAuditLog(response?.auditLog ?? response);
 }
