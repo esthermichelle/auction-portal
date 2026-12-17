@@ -130,7 +130,8 @@ Every registered `USER` holds **exactly one** role (`ADMIN`, `SELLER`, or `BIDDE
   - `PENDING`: Installment row (`DOWN_PAYMENT` or `FINAL_BALANCE`) awaiting payment before `due_date`.
   - `PAID`: Payment confirmed. (Deposits stay `PAID` once collected.)
   - `OVERDUE`: `due_date` expired while `PENDING`; triggers the default and sets the Bidder to `DEFAULTED`.
-  - `FORFEITED`: Already-paid 30% down payment forfeited when the lot's 70% balance goes `OVERDUE`.
+  - `FORFEITED`: Already-paid 30% down payment forfeited when the lot's 70% balance goes `OVERDUE` (or when another unsettled lot in the same session defaults).
+  - `CANCELLED`: Un-due `PENDING` installment cancelled when its listing defaults (e.g., 70% cancelled after 30% goes `OVERDUE`, or cascaded same-session default).
 - **`PARTICIPATES_IN.refund_status`** *(tracks the Pure Security Hold deposit)*:
   - `HELD` -> `ELIGIBLE` -> `REFUNDED` (when 0 lots won, or all won lots in the session are `PAID` or `REJECTED` with zero defaults; also `ELIGIBLE` if the session is `CANCELLED`).
   - `HELD` -> `FORFEITED` (on any payment default in that session).
@@ -143,9 +144,10 @@ Every registered `USER` holds **exactly one** role (`ADMIN`, `SELLER`, or `BIDDE
 2. **Winner Approval:** When Seller approves a winning bid, `listing_status` moves to `AWAITING_DOWN_PAYMENT` and the system creates the 30% (`DOWN_PAYMENT`) and 70% (`FINAL_BALANCE`) `PAYMENT` rows with `payment_status = 'PENDING'` and their `due_date`s.
 3. **Full Settlement:** Paying 30% moves `listing_status` to `AWAITING_FINAL_PAYMENT`. Paying 70% moves `listing_status` to `PAID`, `LOT.lot_status` to `SOLD`, and enables `RELEASE_PASS` issuance.
 4. **Default & Automated Account Restriction:** If `due_date` expires on either installment:
-   - Overdue `PAYMENT.payment_status` -> `OVERDUE` (and any paid 30% on that lot -> `FORFEITED`).
+   - Overdue `PAYMENT.payment_status` -> `OVERDUE` (any paid 30% on that lot -> `FORFEITED`; any un-due `PENDING` installment -> `CANCELLED`).
    - `AUCTION_LISTING.listing_status` -> `DEFAULTED`; `LOT.lot_status` -> `AVAILABLE`.
+   - Any other unsettled (`AWAITING_DOWN_PAYMENT` / `AWAITING_FINAL_PAYMENT`) won listings for the same Bidder in the **same session** cascade-default in the same transaction (`listing_status = 'DEFAULTED'`, `lot_status = 'AVAILABLE'`, paid 30% -> `FORFEITED`, un-due `PENDING` -> `CANCELLED`). `PENDING_APPROVAL` listings cannot be approved while the Bidder is non-`ACTIVE`, letting the Seller reject them to free the lots; separate sessions are untouched.
    - `PARTICIPATES_IN.refund_status` -> `FORFEITED`.
-   - `USER.account_status` -> `DEFAULTED` (read-only access; sessions are kept), logged in `AUDIT_LOG` (`actor_type = 'SYSTEM'`, `AUTO_DEFAULT_BIDDER`) + `USER_LOG`.
-   - Other lots in the same session already `PAID` **retain** their valid `RELEASE_PASS`, which the `DEFAULTED` Bidder can still view/download.
+   - `USER.account_status` -> `DEFAULTED` (when `ACTIVE`; never downgrades `SUSPENDED` or `BANNED`; read-only access; sessions are kept), logged in `AUDIT_LOG` (`actor_type = 'SYSTEM'`, `AUTO_DEFAULT_BIDDER`) + `USER_LOG`.
+   - Other lots in the same session already `PAID` **retain** their `SOLD` status and valid `RELEASE_PASS` (or eligibility to have one issued), which the `DEFAULTED` Bidder can still view/download.
    - Default resolution happens offline; only an Admin can restore the account (`DEFAULTED -> ACTIVE`, `RESTORE_DEFAULTED_USER`, `actor_type = 'ADMIN'`).
