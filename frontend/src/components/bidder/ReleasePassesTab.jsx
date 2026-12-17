@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { formatDate } from '../../utils/format.js';
 import { isMockMode } from '../../api/bidder.js';
 
 export function ReleasePassesTab({ passes, loading, error }) {
+  const [printingCode, setPrintingCode] = useState(null);
+
   if (loading) {
     return <div className="empty-card bidder-loading">Loading release passes…</div>;
   }
@@ -15,10 +18,28 @@ export function ReleasePassesTab({ passes, loading, error }) {
   if (!passes || passes.length === 0) {
     return <div className="empty-card">No release passes.</div>;
   }
+
+  function handlePrintPass(verificationCode) {
+    setPrintingCode(verificationCode);
+    const cleanup = () => {
+      setPrintingCode(null);
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    requestAnimationFrame(() => {
+      window.print();
+    });
+  }
+
   return (
-    <div className="passes-grid">
+    <div className={`passes-grid ${printingCode !== null ? 'is-printing-single' : ''}`}>
       {passes.map((pass) => (
-        <article key={pass.verificationCode} className="release-pass">
+        <article
+          key={pass.verificationCode}
+          className={`release-pass ${
+            pass.verificationCode === printingCode ? 'is-print-target' : ''
+          }`}
+        >
           {isMockMode() ? (
             <div className="demo-watermark" aria-hidden="true">
               DEMO
@@ -80,7 +101,7 @@ export function ReleasePassesTab({ passes, loading, error }) {
             <button
               type="button"
               className="btn btn--outline btn--sm no-print"
-              onClick={() => window.print()}
+              onClick={() => handlePrintPass(pass.verificationCode)}
             >
               Print
             </button>

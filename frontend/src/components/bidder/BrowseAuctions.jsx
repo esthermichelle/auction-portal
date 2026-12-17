@@ -1,9 +1,40 @@
-import { formatDate } from '../../utils/format.js';
+import { formatDate, formatMoney } from '../../utils/format.js';
 
 function statusIndicatorClass(status) {
   if (status === 'OPEN') return 'status-indicator status-indicator--open';
   if (status === 'UPCOMING') return 'status-indicator status-indicator--upcoming';
   return 'status-indicator';
+}
+
+function getRegisterDisabledReason(evaluation, session) {
+  const failed = (evaluation?.checks || []).find((check) => !check.passed);
+  if (failed) return failed.reason;
+  if (session.status === 'CLOSED') {
+    return 'This session is closed for registration.';
+  }
+  return 'You are not eligible to register for this session.';
+}
+
+function getBidDisabledReason({
+  evaluation,
+  userEligible,
+  registered,
+  session,
+}) {
+  if (!userEligible || (evaluation && !evaluation.eligible)) {
+    const failed = (evaluation?.checks || []).find((check) => !check.passed);
+    return failed?.reason || 'Your account is not eligible to bid in this session.';
+  }
+  if (!registered) {
+    return 'Register for this session before placing a bid.';
+  }
+  if (session.status === 'UPCOMING') {
+    return 'Bidding opens when this session goes live.';
+  }
+  if (session.status !== 'OPEN') {
+    return 'This session is not accepting bids.';
+  }
+  return '';
 }
 
 export function BrowseAuctions({
@@ -70,6 +101,18 @@ export function BrowseAuctions({
             userEligible &&
             registered &&
             session.status === 'OPEN';
+          const bidDisabledReason = canBid
+            ? ''
+            : getBidDisabledReason({
+                evaluation,
+                userEligible,
+                registered,
+                session,
+              });
+          const registerDisabledReason =
+            registered || eligibleToRegister
+              ? ''
+              : getRegisterDisabledReason(evaluation, session);
           return (
             <article key={session.sessionId} className="session-card">
               <header className="session-card__header">
@@ -92,7 +135,7 @@ export function BrowseAuctions({
                   <span className="deposit-label">Required refundable deposit</span>
                   <span className="deposit-amount">
                     {session.depositRequired != null
-                      ? Number(session.depositRequired).toLocaleString('en-US')
+                      ? formatMoney(session.depositRequired)
                       : '—'}
                   </span>
                   <span className="deposit-label">
@@ -115,19 +158,19 @@ export function BrowseAuctions({
                       <div className="lot-pricing__item lot-pricing__item--lead">
                         <dt>Current highest bid</dt>
                         <dd>
-                          {Number(listing.highestBid || 0).toLocaleString('en-US')}
+                          {formatMoney(listing.highestBid)}
                         </dd>
                       </div>
                       <div className="lot-pricing__item">
                         <dt>Starting price</dt>
                         <dd>
-                          {Number(listing.startingPrice || 0).toLocaleString('en-US')}
+                          {formatMoney(listing.startingPrice)}
                         </dd>
                       </div>
                       <div className="lot-pricing__item">
                         <dt>Min increment</dt>
                         <dd>
-                          {Number(listing.minBidIncrement || 0).toLocaleString('en-US')}
+                          {formatMoney(listing.minBidIncrement)}
                         </dd>
                       </div>
                       <div className="lot-pricing__item">
@@ -148,6 +191,7 @@ export function BrowseAuctions({
                         className="btn btn--primary btn--sm"
                         onClick={() => onBidRequest?.(session.sessionId, listing.listingId)}
                         disabled={!canBid}
+                        title={bidDisabledReason || undefined}
                       >
                         Place bid
                       </button>
@@ -158,14 +202,22 @@ export function BrowseAuctions({
 
               <div className="session-register-row">
                 {!registered ? (
-                  <button
-                    type="button"
-                    className="btn btn--gold"
-                    disabled={!eligibleToRegister}
-                    onClick={() => onRegisterRequest?.(session.sessionId)}
-                  >
-                    Register for this session
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn--gold"
+                      disabled={!eligibleToRegister}
+                      onClick={() => onRegisterRequest?.(session.sessionId)}
+                      title={registerDisabledReason || undefined}
+                    >
+                      Register for this session
+                    </button>
+                    {!eligibleToRegister ? (
+                      <p className="session-register-hint">{registerDisabledReason}</p>
+                    ) : null}
+                  </>
+                ) : session.status !== 'OPEN' ? (
+                  <p className="session-register-hint">{bidDisabledReason}</p>
                 ) : null}
               </div>
             </article>

@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import { ModalFrame } from './ModalFrame.jsx';
 import { minimumNextBid, validateBidAmount } from '../../api/bidder.js';
-
-function formatAmount(value) {
-  return Number(value).toLocaleString('en-US');
-}
+import { formatMoney } from '../../utils/format.js';
 
 export function BidModal({
   open,
@@ -71,19 +68,19 @@ export function BidModal({
       <dl className="detail-grid">
         <div>
           <dt>Current highest bid</dt>
-          <dd>{formatAmount(currentHighest)}</dd>
+          <dd>{formatMoney(currentHighest)}</dd>
         </div>
         <div>
           <dt>Starting price</dt>
-          <dd>{formatAmount(startingPrice)}</dd>
+          <dd>{formatMoney(startingPrice)}</dd>
         </div>
         <div>
           <dt>Minimum bid increment</dt>
-          <dd>{formatAmount(minIncrement)}</dd>
+          <dd>{formatMoney(minIncrement)}</dd>
         </div>
         <div>
           <dt>Minimum valid next bid</dt>
-          <dd>{formatAmount(minNext)}</dd>
+          <dd>{formatMoney(minNext)}</dd>
         </div>
       </dl>
 
@@ -122,7 +119,7 @@ export function BidModal({
               disabled={submitting}
               onClick={() => quickSet(minNext)}
             >
-              Min ({formatAmount(minNext)})
+              Min ({formatMoney(minNext)})
             </button>
             <button
               type="button"

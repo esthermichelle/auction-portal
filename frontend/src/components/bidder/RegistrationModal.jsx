@@ -1,4 +1,5 @@
 import { ModalFrame } from './ModalFrame.jsx';
+import { formatMoney } from '../../utils/format.js';
 
 export function RegistrationModal({
   open,
@@ -13,7 +14,7 @@ export function RegistrationModal({
 
   const depositLabel =
     session.depositRequired != null
-      ? Number(session.depositRequired).toLocaleString('en-US')
+      ? formatMoney(session.depositRequired)
       : '—';
 
   return (

@@ -98,6 +98,91 @@ describe('bidder component regressions', () => {
     ).toBeTruthy();
   });
 
+  it('explains why registration is disabled on a dealer-only session', () => {
+    const reason = 'This session is restricted to DEALER bidders.';
+    render(
+      <BrowseAuctions
+        sessions={[{
+          sessionId: 'S1', title: 'Dealer only', authority: 'A', location: 'L',
+          status: 'OPEN', depositRequired: 100, depositStatus: null, registered: false, items: [],
+        }]}
+        loading={false}
+        error=""
+        search=""
+        statusFilter="ALL"
+        onSearchChange={vi.fn()}
+        onStatusChange={vi.fn()}
+        eligibilityBySession={{ S1: { eligible: false, checks: [{ key: 'bidderType', passed: false, reason }] } }}
+        userEligible
+        onRegisterRequest={vi.fn()}
+        onBidRequest={vi.fn()}
+      />,
+    );
+    const button = screen.getByText('Register for this session');
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('title')).toBe(reason);
+    expect(screen.getByText(reason)).toBeTruthy();
+  });
+
+  it('explains that registration is required before bidding', () => {
+    render(
+      <BrowseAuctions
+        sessions={[{
+          sessionId: 'S1', title: 'Open session', authority: 'A', location: 'L',
+          status: 'OPEN', depositRequired: 100, depositStatus: null, registered: false,
+          items: [{
+            listingId: 'L1', itemId: 'L1', lotNumber: 'Lot #1', title: 'Lot',
+            category: 'General', condition: 'Good', startingPrice: 100,
+            minBidIncrement: 10, highestBid: 0, bidCount: 0, isUserHighest: false,
+          }],
+        }]}
+        loading={false}
+        error=""
+        search=""
+        statusFilter="ALL"
+        onSearchChange={vi.fn()}
+        onStatusChange={vi.fn()}
+        eligibilityBySession={{ S1: { eligible: true, checks: [] } }}
+        userEligible
+        onRegisterRequest={vi.fn()}
+        onBidRequest={vi.fn()}
+      />,
+    );
+    const button = screen.getByText('Place bid');
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('title')).toBe(
+      'Register for this session before placing a bid.',
+    );
+  });
+
+  it('marks only the selected release pass as the print target', () => {
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+    vi.stubGlobal('requestAnimationFrame', (callback) => {
+      callback();
+      return 1;
+    });
+    const pass = (code, number) => ({
+      verificationCode: code,
+      itemTitle: `Item ${number}`,
+      sessionTitle: 'Session',
+      issuingAuthority: 'Authority',
+      pickupLocation: 'Depot',
+      passNumber: number,
+      issueDate: '2026-01-01T00:00:00Z',
+      expirationDate: '2026-02-01T00:00:00Z',
+      status: 'ACTIVE',
+    });
+    const { container } = render(
+      <ReleasePassesTab passes={[pass('PASS-1', 1), pass('PASS-2', 2)]} loading={false} error="" />,
+    );
+    const printButtons = screen.getAllByText('Print');
+    fireEvent.click(printButtons[1]);
+    const cards = container.querySelectorAll('.release-pass');
+    expect(cards[0].classList.contains('is-print-target')).toBe(false);
+    expect(cards[1].classList.contains('is-print-target')).toBe(true);
+    expect(printSpy).toHaveBeenCalledTimes(1);
+  });
+
   describe('BidModal', () => {
     const listing = {
       listingId: 'L1',

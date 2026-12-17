@@ -604,6 +604,12 @@
   margin-top: 20px;
 }
 
+.session-register-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 /* --- Detail grid (shared by wins, modals and release passes) --- */
 
 .detail-grid {
@@ -1016,6 +1022,10 @@
   .release-pass {
     break-inside: avoid;
     border-width: 1px;
+  }
+
+  .passes-grid.is-printing-single .release-pass:not(.is-print-target) {
+    display: none !important;
   }
 }
 
