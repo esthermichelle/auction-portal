@@ -1,8 +1,13 @@
 import { BIDDER_TYPES, SESSION_STATUSES, SESSION_TYPES, SESSION_TYPE_VALUES } from '../../config/constants.js';
 import { withTransaction } from '../../db/pool.js';
 import { AppError } from '../../errors/AppError.js';
-import { buildPaginationMeta } from '../../utils/common.schema.js';
+import {
+  buildPaginationMeta,
+  DEFAULT_LIMIT,
+  DEFAULT_PAGE,
+} from '../../utils/common.schema.js';
 import { createSimulatedPaymentDetails } from '../../utils/simulated-payment.js';
+import * as sessionsRepository from '../sessions/sessions.repository.js';
 import * as repository from './participations.repository.js';
 
 export async function checkEligibility(bidderId, sessionId, client) {
@@ -65,4 +70,25 @@ export async function getMyParticipation(bidderId, sessionId) {
 export async function getMyParticipations(bidderId, pagination) {
   const { items, totalItems } = await repository.listParticipations(bidderId, pagination);
   return { items, pagination: buildPaginationMeta({ ...pagination, totalItems }) };
+}
+
+export async function listSessionParticipations(
+  sessionId,
+  { page = DEFAULT_PAGE, limit = DEFAULT_LIMIT, refundStatus = null } = {},
+) {
+  const exists = await sessionsRepository.sessionExists(sessionId);
+  if (!exists) {
+    throw new AppError(404, 'Auction session not found');
+  }
+
+  const offset = ((BigInt(page) - 1n) * BigInt(limit)).toString();
+  const { items, totalItems } = await repository.listSessionParticipations(
+    sessionId,
+    { refundStatus, limit, offset },
+  );
+
+  return {
+    data: items,
+    pagination: buildPaginationMeta({ page, limit, totalItems }),
+  };
 }

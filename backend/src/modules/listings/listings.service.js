@@ -7,10 +7,33 @@ import {
 import { env } from '../../config/env.js';
 import { withTransaction } from '../../db/pool.js';
 import { AppError } from '../../errors/AppError.js';
+import {
+  buildPaginationMeta,
+  DEFAULT_LIMIT,
+  DEFAULT_PAGE,
+} from '../../utils/common.schema.js';
 import * as lotsRepository from '../lots/lots.repository.js';
 import * as participationsRepository from '../participations/participations.repository.js';
 import * as sessionsRepository from '../sessions/sessions.repository.js';
 import * as listingsRepository from './listings.repository.js';
+
+export async function listMyWins(
+  bidderId,
+  { page = DEFAULT_PAGE, limit = DEFAULT_LIMIT, listingStatus = null } = {},
+) {
+  const offset = ((BigInt(page) - 1n) * BigInt(limit)).toString();
+  const { items, totalItems } =
+    await listingsRepository.listWonListingsByBidder(bidderId, {
+      listingStatus,
+      limit,
+      offset,
+    });
+
+  return {
+    data: items,
+    pagination: buildPaginationMeta({ page, limit, totalItems }),
+  };
+}
 
 export async function getPublicListing(listingId) {
   const listing = await listingsRepository.findPublicListingById(listingId);

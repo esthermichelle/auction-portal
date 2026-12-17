@@ -138,7 +138,65 @@ export async function findLatestUserAuditDescription(
   return rows[0]?.action_description ?? null;
 }
 
-// TODO: Add findUsers(filters, { limit, offset }, client = pool) for GET /api/users once directory requirements are confirmed with the frontend team.
+function escapeLikePattern(value) {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+export async function findUsers(
+  {
+    userRole = null,
+    accountStatus = null,
+    verificationStatus = null,
+    bidderType = null,
+    search = null,
+  },
+  { limit, offset },
+  client = pool,
+) {
+  const searchPattern = search ? `%${escapeLikePattern(search)}%` : null;
+
+  // Count and page share a single statement snapshot, including empty pages.
+  const { rows } = await client.query(
+    `WITH filtered AS (
+       ${USER_PROFILE_SELECT_FROM}
+       WHERE ($1::text IS NULL OR u.user_role = $1)
+         AND ($2::text IS NULL OR u.account_status = $2)
+         AND ($3::text IS NULL OR b.verification_status = $3)
+         AND ($4::text IS NULL OR b.bidder_type = $4)
+         AND (
+           $5::text IS NULL
+           OR u.email ILIKE $5 ESCAPE '\\'
+           OR u.username ILIKE $5 ESCAPE '\\'
+           OR COALESCE(a.fname, s.fname, ib.fname) ILIKE $5 ESCAPE '\\'
+           OR COALESCE(a.lname, s.lname, ib.lname) ILIKE $5 ESCAPE '\\'
+           OR db.company_name ILIKE $5 ESCAPE '\\'
+         )
+     ), page AS (
+       SELECT *
+       FROM filtered
+       ORDER BY created_at DESC, user_id DESC
+       LIMIT $6 OFFSET $7::bigint
+     )
+     SELECT totals.total_items, p.*
+     FROM (SELECT COUNT(*) AS total_items FROM filtered) totals
+     LEFT JOIN page p ON TRUE
+     ORDER BY p.created_at DESC, p.user_id DESC`,
+    [
+      userRole,
+      accountStatus,
+      verificationStatus,
+      bidderType,
+      searchPattern,
+      limit,
+      offset,
+    ],
+  );
+
+  return {
+    totalItems: Number(rows[0].total_items),
+    items: rows.filter((row) => row.user_id !== null).map(mapUserProfileRow),
+  };
+}
 
 // --- Staff Subtype Writes ---
 

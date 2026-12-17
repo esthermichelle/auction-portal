@@ -79,9 +79,9 @@ export function createApp({
   app.use('/api', participationsRouter);
   app.use('/api', paymentsRouter);
   app.use('/api', releasePassesRouter);
+  app.use('/api', listingsRouter);
   app.use('/api/users', usersRouter);
   app.use('/api/sessions', sessionsRouter);
-  app.use('/api/listings', listingsRouter);
   app.use('/api/listings', bidsRouter);
 
   if (typeof registerRoutes === 'function') {

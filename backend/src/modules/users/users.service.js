@@ -8,6 +8,11 @@ import {
 } from '../../config/constants.js';
 import { withTransaction } from '../../db/pool.js';
 import { AppError } from '../../errors/AppError.js';
+import {
+  buildPaginationMeta,
+  DEFAULT_LIMIT,
+  DEFAULT_PAGE,
+} from '../../utils/common.schema.js';
 import * as auditService from '../audit/audit.service.js';
 import * as authRepository from '../auth/auth.repository.js';
 import { assertPasswordPolicy, hashPassword } from '../auth/password.utils.js';
@@ -401,4 +406,23 @@ export async function resubmitMyVerification(userId, input) {
   }
 }
 
-// TODO: Add listUsers(query) for GET /api/users once directory requirements are confirmed with the frontend team.
+export async function listUsers({
+  page = DEFAULT_PAGE,
+  limit = DEFAULT_LIMIT,
+  userRole = null,
+  accountStatus = null,
+  verificationStatus = null,
+  bidderType = null,
+  search = null,
+} = {}) {
+  const offset = ((BigInt(page) - 1n) * BigInt(limit)).toString();
+  const { items, totalItems } = await usersRepository.findUsers(
+    { userRole, accountStatus, verificationStatus, bidderType, search },
+    { limit, offset },
+  );
+
+  return {
+    data: items,
+    pagination: buildPaginationMeta({ page, limit, totalItems }),
+  };
+}
