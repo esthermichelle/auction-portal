@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ErrorMessage } from '../components/ErrorMessage.jsx';
 import { EgyptFlagStripe, PortalBrand } from '../components/PortalBrand.jsx';
+import { getErrorMessage } from '../api/client.js';
 import { homePathForRole, useAuth } from '../context/AuthContext.jsx';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -174,17 +175,14 @@ function buildErrorMessage(err, unmappedMessages) {
     return 'Too many registration attempts. Please wait a moment before trying again.';
   }
 
-  let base;
-  if (typeof err?.message === 'string' && err.message) {
-    base = err.message;
-  } else if (err?.status === 409) {
-    base = 'Unable to complete registration with the provided details.';
+  let fallback = 'Registration failed. Please try again.';
+  if (err?.status === 409) {
+    fallback = 'Unable to complete registration with the provided details.';
   } else if (err?.status === 400) {
-    base = 'Please check the details you entered.';
-  } else {
-    base = 'Registration failed. Please try again.';
+    fallback = 'Please check the details you entered.';
   }
 
+  const base = getErrorMessage(err, fallback);
   return unmappedMessages.length > 0
     ? `${base}: ${unmappedMessages.join(' ')}`
     : base;
@@ -273,10 +271,7 @@ export function RegisterPage() {
   }, [focusErrorTick]);
 
   function updateField(name, value) {
-    // Email is normalized as it is typed; every other value is kept verbatim.
-    const next =
-      name === 'email' ? String(value ?? '').toLowerCase() : value;
-    setForm((prev) => ({ ...prev, [name]: next }));
+    setForm((prev) => ({ ...prev, [name]: value }));
 
     if (fieldErrors[name]) {
       setFieldErrors((prev) => {
@@ -481,6 +476,12 @@ export function RegisterPage() {
                 disabled={submitting}
                 value={form.email}
                 onChange={(e) => updateField('email', e.target.value)}
+                onBlur={() =>
+                  setForm((prev) => ({
+                    ...prev,
+                    email: prev.email.trim().toLowerCase(),
+                  }))
+                }
               />
 
               <Field
@@ -550,7 +551,6 @@ export function RegisterPage() {
               className="login-page__tabpanel"
               role="tabpanel"
               aria-labelledby={activeTab.tabId}
-              tabIndex={0}
             >
               {isIndividual ? (
                 <>

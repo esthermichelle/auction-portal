@@ -136,6 +136,7 @@ export function LoginPage() {
                 autoComplete="email"
                 required
                 value={email}
+                disabled={submitting}
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
@@ -149,6 +150,7 @@ export function LoginPage() {
                   autoComplete="current-password"
                   required
                   value={password}
+                  disabled={submitting}
                   onChange={(e) => setPassword(e.target.value)}
                 />
                 <button
@@ -156,6 +158,7 @@ export function LoginPage() {
                   className="login-page__password-toggle"
                   aria-pressed={showPassword}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  disabled={submitting}
                   onClick={() => setShowPassword((value) => !value)}
                 >
                   {showPassword ? 'Hide' : 'Show'}

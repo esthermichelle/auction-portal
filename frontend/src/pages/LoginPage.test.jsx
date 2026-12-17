@@ -170,6 +170,11 @@ describe('LoginPage', () => {
       return btn;
     });
     expect(busyButton.disabled).toBe(true);
+    expect(screen.getByLabelText(/^email$/i).disabled).toBe(true);
+    expect(screen.getByLabelText(/^password$/i).disabled).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'Show password' }).disabled,
+    ).toBe(true);
 
     // Clicking the (disabled) button does not start a second login request.
     fireEvent.click(screen.getByRole('button', { name: /logging in…/i }));

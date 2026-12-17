@@ -164,7 +164,11 @@ describe('RegisterPage UI', () => {
     fireEvent.change(screen.getByLabelText(/tax register/i), { target: { value: '456' } });
     fireEvent.change(screen.getByLabelText(/tax card expiry/i), { target: { value: futureDateOnly(400) } });
     fireEvent.click(screen.getByRole('button', { name: /^register$/i }));
-    expect(await screen.findByText('Email is invalid.')).toBeTruthy();
+    expect(
+      await screen.findByText('Email is invalid.', {
+        selector: '#register-email-error',
+      }),
+    ).toBeTruthy();
   });
 
   it('does not offer public ADMIN or SELLER registration', async () => {
@@ -380,6 +384,7 @@ describe('RegisterPage layout (Login design system)', () => {
 
     const panel = screen.getByRole('tabpanel');
     expect(panel.getAttribute('aria-labelledby')).toBe(individual.id);
+    expect(panel.hasAttribute('tabindex')).toBe(false);
     expect(panel.contains(screen.getByLabelText(/national id/i))).toBe(true);
   });
 
@@ -458,7 +463,7 @@ describe('RegisterPage field behavior', () => {
     expect(screen.getByText('Email is required.')).not.toBeNull();
   });
 
-  it('lowercases the email as it is typed and in the payload', async () => {
+  it('preserves email casing while typing and normalizes on blur and in the payload', async () => {
     const fetchMock = validIndividualFetch();
     renderRegister(fetchMock);
     await waitFor(() => expect(screen.getByText('Individual Bidder')).toBeTruthy());
@@ -466,9 +471,14 @@ describe('RegisterPage field behavior', () => {
     fillIndividual();
     const emailInput = screen.getByLabelText(/^email$/i);
     fireEvent.change(emailInput, { target: { value: ' Bidder@Example.COM ' } });
-    // Whatever whitespace the host input keeps, no uppercase survives.
-    expect(emailInput.value.toLowerCase()).toBe(emailInput.value);
-    expect(emailInput.value).toContain('bidder@example.com');
+    // Mid-typing edits are preserved (the email input trims surrounding
+    // whitespace itself) so the cursor does not jump.
+    expect(emailInput.value).toBe('Bidder@Example.COM');
+    fireEvent.change(emailInput, { target: { value: ' Bidder@Example.coM ' } });
+    expect(emailInput.value).toBe('Bidder@Example.coM');
+
+    fireEvent.blur(emailInput);
+    expect(emailInput.value).toBe('bidder@example.com');
 
     fireEvent.click(screen.getByRole('button', { name: /^register$/i }));
 
@@ -552,7 +562,6 @@ describe('RegisterPage server errors', () => {
 
     // Unmapped detail messages land in the role="alert" banner.
     expect(screen.getByRole('alert').textContent).toContain('Reference check failed');
-    expect(screen.getByRole('alert').textContent).toContain('Validation failed');
   });
 
   it('shows the registration rate-limit message on 429', async () => {
