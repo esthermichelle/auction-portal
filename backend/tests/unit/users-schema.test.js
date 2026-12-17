@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createAdminBodySchema,
   createSellerBodySchema,
+  listUsersQuerySchema,
   resubmitVerificationBodySchema,
   updateBidderVerificationBodySchema,
   updateUserStatusBodySchema,
@@ -251,6 +252,71 @@ describe('users.schema', () => {
           verificationStatus: 'VERIFIED',
         }).success,
       ).toBe(false);
+    });
+  });
+
+  describe('listUsersQuerySchema', () => {
+    it('applies pagination defaults, trims search, and converts blank search to undefined', () => {
+      expect(listUsersQuerySchema.parse({})).toEqual({
+        page: 1,
+        limit: 20,
+      });
+
+      expect(
+        listUsersQuerySchema.parse({
+          page: '2',
+          limit: '50',
+          userRole: 'BIDDER',
+          accountStatus: 'DEFAULTED',
+          verificationStatus: 'EXPIRED',
+          bidderType: 'DEALER',
+          search: '  Nile Motors  ',
+        }),
+      ).toEqual({
+        page: 2,
+        limit: 50,
+        userRole: 'BIDDER',
+        accountStatus: 'DEFAULTED',
+        verificationStatus: 'EXPIRED',
+        bidderType: 'DEALER',
+        search: 'Nile Motors',
+      });
+
+      expect(listUsersQuerySchema.parse({ search: '   ' })).toEqual({
+        page: 1,
+        limit: 20,
+        search: undefined,
+      });
+
+      expect(
+        listUsersQuerySchema.parse({ search: 'a'.repeat(100) }).search,
+      ).toHaveLength(100);
+    });
+
+    it('rejects invalid enums, search over 100 chars, invalid pagination, and unknown keys', () => {
+      expect(
+        listUsersQuerySchema.safeParse({ userRole: 'SUPERADMIN' }).success,
+      ).toBe(false);
+      expect(
+        listUsersQuerySchema.safeParse({ accountStatus: 'DELETED' }).success,
+      ).toBe(false);
+      expect(
+        listUsersQuerySchema.safeParse({ verificationStatus: 'APPROVED' })
+          .success,
+      ).toBe(false);
+      expect(
+        listUsersQuerySchema.safeParse({ bidderType: 'CORPORATE' }).success,
+      ).toBe(false);
+      expect(
+        listUsersQuerySchema.safeParse({ search: 'a'.repeat(101) }).success,
+      ).toBe(false);
+      expect(listUsersQuerySchema.safeParse({ page: '0' }).success).toBe(false);
+      expect(listUsersQuerySchema.safeParse({ limit: '101' }).success).toBe(
+        false,
+      );
+      expect(listUsersQuerySchema.safeParse({ extra: 'nope' }).success).toBe(
+        false,
+      );
     });
   });
 });

@@ -1,3 +1,4 @@
+import { BIDDER_TYPES } from '../../config/constants.js';
 import { pool } from '../../db/pool.js';
 
 const registrationColumns = 'bidder_id, session_id, register_date, refund_status';
@@ -240,5 +241,103 @@ export async function listParticipations(bidderId, { page, limit }, client = poo
   return {
     items: rows.filter((row) => row.session_id !== null).map(mapParticipation),
     totalItems: Number(rows[0].total_items),
+  };
+}
+
+function mapSessionParticipationRow(row) {
+  const bidder = {
+    email: row.email,
+    username: row.username,
+    bidderType: row.bidder_type,
+    accountStatus: row.account_status,
+  };
+
+  if (row.bidder_type === BIDDER_TYPES.INDIVIDUAL) {
+    bidder.fname = row.fname;
+    bidder.lname = row.lname;
+  } else if (row.bidder_type === BIDDER_TYPES.DEALER) {
+    bidder.companyName = row.company_name;
+  }
+
+  return {
+    bidderId: row.bidder_id,
+    sessionId: row.session_id,
+    registerDate: row.register_date,
+    refundStatus: row.refund_status,
+    bidder,
+    payment:
+      row.payment_id !== null
+        ? {
+            paymentId: row.payment_id,
+            amount: row.amount,
+            paymentStatus: row.payment_status,
+            paymentDate: row.payment_date,
+            transactionReference: row.transaction_reference,
+          }
+        : null,
+  };
+}
+
+export async function listSessionParticipations(
+  sessionId,
+  { refundStatus = null, limit, offset },
+  client = pool,
+) {
+  // Count and page share a single statement snapshot, including empty pages.
+  // Explicit user columns omit users.password.
+  const { rows } = await client.query(
+    `WITH filtered AS (
+       SELECT
+         p.bidder_id,
+         p.session_id,
+         p.register_date,
+         p.refund_status
+       FROM participates_in p
+       WHERE p.session_id = $1
+         AND ($2::text IS NULL OR p.refund_status = $2)
+     ), page AS (
+       SELECT bidder_id, session_id, register_date, refund_status
+       FROM filtered
+       ORDER BY register_date DESC, bidder_id DESC
+       LIMIT $3 OFFSET $4::bigint
+     )
+     SELECT
+       totals.total_items,
+       p.bidder_id,
+       p.session_id,
+       p.register_date,
+       p.refund_status,
+       u.email,
+       u.username,
+       u.account_status,
+       b.bidder_type,
+       ib.fname,
+       ib.lname,
+       db.company_name,
+       d.payment_id,
+       d.amount,
+       d.payment_status,
+       d.payment_date,
+       d.transaction_reference
+     FROM (SELECT COUNT(*) AS total_items FROM filtered) totals
+     LEFT JOIN page p ON TRUE
+     LEFT JOIN users u ON u.user_id = p.bidder_id
+     LEFT JOIN bidder b ON b.user_id = p.bidder_id
+     LEFT JOIN individual_bidder ib ON ib.user_id = b.user_id
+     LEFT JOIN dealer_bidder db ON db.user_id = b.user_id
+     LEFT JOIN payment d
+       ON d.bidder_id = p.bidder_id
+       AND d.session_id = p.session_id
+       AND d.payment_type = 'DEPOSIT'
+       AND d.payment_status = 'PAID'
+     ORDER BY p.register_date DESC, p.bidder_id DESC`,
+    [sessionId, refundStatus, limit, offset],
+  );
+
+  return {
+    totalItems: Number(rows[0].total_items),
+    items: rows
+      .filter((row) => row.bidder_id !== null)
+      .map(mapSessionParticipationRow),
   };
 }

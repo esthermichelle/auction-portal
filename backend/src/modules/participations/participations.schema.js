@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { idField } from '../../utils/common.schema.js';
+import { REFUND_STATUS_VALUES } from '../../config/constants.js';
+import { idField, paginationQuerySchema } from '../../utils/common.schema.js';
 
 export const participationParamsSchema = z.object({
   sessionId: idField.refine(
@@ -7,3 +8,9 @@ export const participationParamsSchema = z.object({
     'Session ID exceeds BIGINT range',
   ),
 });
+
+export const listSessionParticipationsQuerySchema = paginationQuerySchema
+  .extend({
+    refundStatus: z.enum(REFUND_STATUS_VALUES).optional(),
+  })
+  .strict();

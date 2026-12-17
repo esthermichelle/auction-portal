@@ -268,3 +268,117 @@ export async function rejectListingWinner({ listingId, sellerId }, client) {
   );
   return rows[0] ? mapDecisionListingRow(rows[0]) : null;
 }
+
+// --- Bidder Wins Read ---
+
+function toIsoOrNull(value) {
+  return value ? new Date(value).toISOString() : null;
+}
+
+function mapWinInstallment(installment) {
+  return {
+    paymentId: installment.payment_id,
+    paymentType: installment.payment_type,
+    paymentStatus: installment.payment_status,
+    amount: installment.amount,
+    dueDate: toIsoOrNull(installment.due_date),
+    paymentDate: toIsoOrNull(installment.payment_date),
+    transactionReference: installment.transaction_reference ?? null,
+  };
+}
+
+function mapWonListingRow(row) {
+  return {
+    listingId: row.listing_id,
+    sessionId: row.session_id,
+    sessionType: row.session_type,
+    lotId: row.lot_id,
+    lotType: row.lot_type,
+    winningPrice: row.winning_price,
+    winDate: row.win_date,
+    listingStatus: row.listing_status,
+    approvalStatus: row.approval_status,
+    approvalDate: row.approval_date,
+    installments: row.installments.map(mapWinInstallment),
+  };
+}
+
+export async function listWonListingsByBidder(
+  bidderId,
+  { listingStatus = null, limit, offset },
+  client = pool,
+) {
+  // Count and page share a single statement snapshot, including empty pages.
+  // Aggregating installments via jsonb_agg avoids join fan-out on count/rows.
+  const { rows } = await client.query(
+    `WITH filtered AS (
+       SELECT
+         al.listing_id,
+         al.session_id,
+         al.lot_id,
+         al.winning_price,
+         al.win_date,
+         al.listing_status,
+         al.approval_status,
+         al.approval_date
+       FROM auction_listing al
+       WHERE al.winner_bidder_id = $1
+         AND ($2::text IS NULL OR al.listing_status = $2)
+     ), page AS (
+       SELECT
+         listing_id,
+         session_id,
+         lot_id,
+         winning_price,
+         win_date,
+         listing_status,
+         approval_status,
+         approval_date
+       FROM filtered
+       ORDER BY win_date DESC NULLS LAST, listing_id DESC
+       LIMIT $3 OFFSET $4::bigint
+     )
+     SELECT
+       totals.total_items,
+       w.listing_id,
+       w.session_id,
+       s.session_type,
+       w.lot_id,
+       l.lot_type,
+       w.winning_price,
+       w.win_date,
+       w.listing_status,
+       w.approval_status,
+       w.approval_date,
+       COALESCE((
+         SELECT jsonb_agg(
+           jsonb_build_object(
+             'payment_id', p.payment_id::text,
+             'payment_type', p.payment_type,
+             'payment_status', p.payment_status,
+             'amount', p.amount::text,
+             'due_date', p.due_date,
+             'payment_date', p.payment_date,
+             'transaction_reference', p.transaction_reference
+           )
+           ORDER BY p.payment_id ASC
+         )
+         FROM payment p
+         WHERE p.listing_id = w.listing_id
+           AND p.payment_type IN ('DOWN_PAYMENT', 'FINAL_BALANCE')
+       ), '[]'::jsonb) AS installments
+     FROM (SELECT COUNT(*) AS total_items FROM filtered) totals
+     LEFT JOIN page w ON TRUE
+     LEFT JOIN auction_session s ON s.session_id = w.session_id
+     LEFT JOIN lot l ON l.lot_id = w.lot_id
+     ORDER BY w.win_date DESC NULLS LAST, w.listing_id DESC`,
+    [bidderId, listingStatus, limit, offset],
+  );
+
+  return {
+    totalItems: Number(rows[0].total_items),
+    items: rows
+      .filter((row) => row.listing_id !== null)
+      .map(mapWonListingRow),
+  };
+}

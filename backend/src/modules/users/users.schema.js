@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import {
   BIDDER_TYPES,
+  BIDDER_TYPE_VALUES,
   USER_ACCOUNT_STATUSES,
+  USER_ACCOUNT_STATUS_VALUES,
+  USER_ROLE_VALUES,
   VERIFICATION_STATUSES,
+  VERIFICATION_STATUS_VALUES,
 } from '../../config/constants.js';
-import { idField } from '../../utils/common.schema.js';
+import { idField, paginationQuerySchema } from '../../utils/common.schema.js';
 import {
   commercialRegisterNoField,
   companyNameField,
@@ -118,4 +122,19 @@ export const resubmitVerificationBodySchema = z.discriminatedUnion(
   [resubmitIndividualSchema, resubmitDealerSchema],
 );
 
-// TODO: Add listUsersQuerySchema for GET /api/users once directory filters are confirmed with the frontend team.
+const searchQueryField = z
+  .string()
+  .trim()
+  .max(100, 'Search query must be at most 100 characters')
+  .transform((value) => (value === '' ? undefined : value))
+  .optional();
+
+export const listUsersQuerySchema = paginationQuerySchema
+  .extend({
+    userRole: z.enum(USER_ROLE_VALUES).optional(),
+    accountStatus: z.enum(USER_ACCOUNT_STATUS_VALUES).optional(),
+    verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional(),
+    bidderType: z.enum(BIDDER_TYPE_VALUES).optional(),
+    search: searchQueryField,
+  })
+  .strict();

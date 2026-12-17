@@ -7,7 +7,10 @@ import { requireVerifiedBidder } from '../../middlewares/requireVerifiedBidder.j
 import { verifyCsrf } from '../../middlewares/verifyCsrf.js';
 import { validateRequest } from '../../middlewares/validateRequest.js';
 import { paginationQuerySchema } from '../../utils/common.schema.js';
-import { participationParamsSchema } from './participations.schema.js';
+import {
+  listSessionParticipationsQuerySchema,
+  participationParamsSchema,
+} from './participations.schema.js';
 import * as controller from './participations.controller.js';
 
 // Mounted at /api because the module exposes both session and user resources.
@@ -40,4 +43,16 @@ participationsRouter.get(
   requireRole(USER_ROLES.BIDDER),
   validateRequest({ query: paginationQuerySchema }),
   controller.getMyParticipations,
+);
+
+//Lists all bidder participations for a session (Admin deposit refund view)
+participationsRouter.get(
+  '/sessions/:sessionId/participations',
+  authenticate,
+  requireRole(USER_ROLES.ADMIN),
+  validateRequest({
+    params: participationParamsSchema,
+    query: listSessionParticipationsQuerySchema,
+  }),
+  controller.getSessionParticipations,
 );

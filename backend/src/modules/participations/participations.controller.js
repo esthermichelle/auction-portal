@@ -14,3 +14,11 @@ export async function getMyParticipations(req, res) {
   const result = await service.getMyParticipations(req.user.userId, req.validated.query);
   res.status(200).json(result);
 }
+
+export async function getSessionParticipations(req, res) {
+  const result = await service.listSessionParticipations(
+    req.validated.params.sessionId,
+    req.validated.query,
+  );
+  res.status(200).json(result);
+}

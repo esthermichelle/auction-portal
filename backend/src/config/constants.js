@@ -6,10 +6,14 @@ export const USER_ROLES = Object.freeze({
   BIDDER: 'BIDDER',
 });
 
+export const USER_ROLE_VALUES = Object.freeze(Object.values(USER_ROLES));
+
 export const BIDDER_TYPES = Object.freeze({
   INDIVIDUAL: 'INDIVIDUAL',
   DEALER: 'DEALER',
 });
+
+export const BIDDER_TYPE_VALUES = Object.freeze(Object.values(BIDDER_TYPES));
 
 export const USER_ACCOUNT_STATUSES = Object.freeze({
   ACTIVE: 'ACTIVE',

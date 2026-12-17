@@ -6,13 +6,15 @@
 // Nothing authentication-related is persisted in web storage.
 let csrfToken = null;
 
-const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-const envBaseUrl = (import.meta.env?.VITE_API_URL ?? '').trim().replace(/\/$/, '');
+const envBaseUrl = (import.meta.env?.VITE_API_URL ?? "")
+  .trim()
+  .replace(/\/$/, "");
 export const API_BASE_URL = envBaseUrl;
 
 export function setCsrfToken(token) {
-  csrfToken = typeof token === 'string' && token ? token : null;
+  csrfToken = typeof token === "string" && token ? token : null;
 }
 
 export function getCsrfToken() {
@@ -22,7 +24,7 @@ export function getCsrfToken() {
 export class ApiError extends Error {
   constructor(status, message, body = null) {
     super(message);
-    this.name = 'ApiError';
+    this.name = "ApiError";
     this.status = status;
     this.body = body;
     this.code = body?.code;
@@ -33,21 +35,26 @@ export class ApiError extends Error {
 }
 
 /** Turn an ApiError (or any error) into a user-facing message. */
-export function getErrorMessage(error, fallback = 'Request failed. Please try again.') {
-  if (error && typeof error === 'object') {
+export function getErrorMessage(
+  error,
+  fallback = "Request failed. Please try again.",
+) {
+  if (error && typeof error === "object") {
     if (error.status === 429) {
-      return 'Too many attempts. Please wait a moment before trying again.';
+      return "Too many attempts. Please wait a moment before trying again.";
     }
     const details = error.details ?? error.errors ?? error.body?.details;
     if (Array.isArray(details) && details.length > 0) {
       const text = details
-        .map((d) => (d && typeof d.message === 'string' ? d.message : ''))
+        .map((d) => (d && typeof d.message === "string" ? d.message : ""))
         .filter(Boolean)
-        .join('; ');
+        .join("; ");
       if (text) return text;
     }
-    if (typeof error.message === 'string' && error.message) return error.message;
-    if (typeof error.body?.error === 'string' && error.body.error) return error.body.error;
+    if (typeof error.message === "string" && error.message)
+      return error.message;
+    if (typeof error.body?.error === "string" && error.body.error)
+      return error.body.error;
   }
   return fallback;
 }
@@ -57,21 +64,22 @@ export const formatApiErrorMessage = getErrorMessage;
 function dispatchUnauthorized() {
   setCsrfToken(null);
   try {
-    const target = typeof window !== 'undefined' ? window : globalThis;
+    const target = typeof window !== "undefined" ? window : globalThis;
     const event =
-      typeof CustomEvent !== 'undefined'
-        ? new CustomEvent('auth:unauthorized')
-        : new Event('auth:unauthorized');
+      typeof CustomEvent !== "undefined"
+        ? new CustomEvent("auth:unauthorized")
+        : new Event("auth:unauthorized");
     target.dispatchEvent(event);
   } catch {
     // Event dispatch must never mask the original 401 handling.
   }
 }
 
+//a wrapper around the browser's built-in fetch() API
 export async function apiRequest(
   path,
   {
-    method = 'GET',
+    method = "GET",
     body,
     headers: customHeaders,
     // Credential/bootstrap endpoints pass this so a 401 there (wrong
@@ -86,27 +94,28 @@ export async function apiRequest(
   const headers = new Headers(customHeaders);
 
   const isFormData =
-    typeof FormData !== 'undefined' && body instanceof FormData;
+    typeof FormData !== "undefined" && body instanceof FormData;
 
-  if (body !== undefined && !isFormData && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
+  if (body !== undefined && !isFormData && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
   }
 
   if (UNSAFE_METHODS.has(normalizedMethod) && csrfToken) {
-    headers.set('X-CSRF-Token', csrfToken);
+    headers.set("X-CSRF-Token", csrfToken);
   }
 
-  const url = API_BASE_URL && /^\/api\//.test(path) ? `${API_BASE_URL}${path}` : path;
+  const url =
+    API_BASE_URL && /^\/api\//.test(path) ? `${API_BASE_URL}${path}` : path;
 
   const response = await fetch(url, {
     ...options,
     method: normalizedMethod,
     headers,
-    credentials: 'include',
+    credentials: "include",
     body:
       body === undefined
         ? undefined
-        : isFormData || typeof body === 'string'
+        : isFormData || typeof body === "string"
           ? body
           : JSON.stringify(body),
   });
@@ -137,21 +146,21 @@ export async function apiRequest(
 // --- Auth endpoints (cookie sessions, see AuthContext) ---
 
 export function loginRequest(email, password) {
-  return apiRequest('/api/auth/login', {
-    method: 'POST',
+  return apiRequest("/api/auth/login", {
+    method: "POST",
     body: { email, password },
     skipUnauthorizedEvent: true,
   });
 }
 
 export function registerRequest(payload) {
-  return apiRequest('/api/auth/register', { method: 'POST', body: payload });
+  return apiRequest("/api/auth/register", { method: "POST", body: payload });
 }
 
 export function getMeRequest() {
-  return apiRequest('/api/auth/me', { skipUnauthorizedEvent: true });
+  return apiRequest("/api/auth/me", { skipUnauthorizedEvent: true });
 }
 
 export function logoutRequest() {
-  return apiRequest('/api/auth/logout', { method: 'POST' });
+  return apiRequest("/api/auth/logout", { method: "POST" });
 }

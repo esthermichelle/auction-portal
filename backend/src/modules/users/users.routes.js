@@ -9,6 +9,7 @@ import * as usersController from './users.controller.js';
 import {
   createAdminBodySchema,
   createSellerBodySchema,
+  listUsersQuerySchema,
   resubmitVerificationBodySchema,
   updateBidderVerificationBodySchema,
   updateUserStatusBodySchema,
@@ -20,7 +21,13 @@ export const usersRouter = Router();
 
 usersRouter.use(authenticate);
 
-// TODO: Implement GET /api/users (paginated Admin user directory) after confirming filter and response needs with the frontend team.
+//admin views paginated user directory with optional filters and search
+usersRouter.get(
+  '/',
+  requireRole(USER_ROLES.ADMIN),
+  validateRequest({ query: listUsersQuerySchema }),
+  usersController.listUsers,
+);
 
 // gets full profile for any logged in user
 // /me before /:userId so Express does not treat "me" as a :userId param.
