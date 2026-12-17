@@ -541,4 +541,46 @@ describe('live API adapter (mock disabled)', () => {
     expect(call[1].method).toBe('POST');
     expect(JSON.parse(call[1].body)).toEqual({ bidAmount: 1500 });
   });
+
+  it('paginates sessions and participations and never sends ?search= to /api/sessions', async () => {
+    const fetchMock = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/api/users/me/participations')) {
+        if (u.includes('page=2')) {
+          return jsonResponse({
+            items: [{ registration: { bidderId: 7, sessionId: 2 } }],
+            pagination: { hasNextPage: false },
+          });
+        }
+        return jsonResponse({
+          items: [{ registration: { bidderId: 7, sessionId: 1 } }],
+          pagination: { hasNextPage: true },
+        });
+      }
+      if (u.includes('page=2')) {
+        return jsonResponse({
+          data: [{ sessionId: 2, sessionStatus: 'LIVE', listings: [] }],
+          pagination: { hasNextPage: false },
+        });
+      }
+      return jsonResponse({
+        data: [{ sessionId: 1, sessionStatus: 'LIVE', listings: [] }],
+        pagination: { hasNextPage: true },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const sessions = await fetchAuctionSessions({ search: 'Auction' });
+    expect(sessions.map((s) => s.sessionId)).toEqual(['1', '2']);
+
+    const parts = await fetchMyParticipations();
+    expect(parts.map((p) => p.sessionId)).toEqual(['1', '2']);
+
+    const sessionUrls = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((u) => u.includes('/api/sessions'));
+    expect(sessionUrls.length).toBe(2);
+    expect(sessionUrls.every((u) => !u.includes('search='))).toBe(true);
+    expect(sessionUrls.some((u) => u.includes('page=2'))).toBe(true);
+  });
 });

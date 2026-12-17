@@ -421,6 +421,22 @@ export function normalizeParticipation(raw) {
   };
 }
 
+const MAX_PAGINATION_PAGES = 10;
+
+async function fetchAllPages(basePath, extractItems, maxPages = MAX_PAGINATION_PAGES) {
+  const all = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const separator = basePath.includes('?') ? '&' : '?';
+    const body = await apiRequest(`${basePath}${separator}page=${page}&limit=100`);
+    const items = extractItems(body);
+    all.push(...items);
+    if (!body?.pagination?.hasNextPage) {
+      break;
+    }
+  }
+  return all;
+}
+
 export async function fetchMyParticipations() {
   if (isMockMode()) {
     const mock = await loadMockApi();
@@ -431,14 +447,15 @@ export async function fetchMyParticipations() {
   }
   // Real backend: GET /api/users/me/participations?page&limit returns
   // { items: [...], pagination } (participations.routes.js/service.js).
-  const body = await apiRequest('/api/users/me/participations?page=1&limit=100');
-  const rawList = Array.isArray(body?.items)
-    ? body.items
-    : Array.isArray(body?.data)
-      ? body.data
-      : Array.isArray(body)
-        ? body
-        : [];
+  const rawList = await fetchAllPages('/api/users/me/participations', (body) =>
+    Array.isArray(body?.items)
+      ? body.items
+      : Array.isArray(body?.data)
+        ? body.data
+        : Array.isArray(body)
+          ? body
+          : [],
+  );
   return rawList.map(normalizeParticipation).filter(Boolean);
 }
 
@@ -448,21 +465,16 @@ export async function fetchAuctionSessions(filters = {}) {
     return mock.fetchAuctionSessions(filters);
   }
 
-  // The live backend exposes GET /api/sessions (paginated). Status filtering
-  // is applied on the normalized data because the route has no status
-  // query parameter. NOTE: only the first page of sessions is fetched; the
-  // backend pagination envelope is not fully traversed by this adapter.
-  const params = new URLSearchParams();
-  if (filters.search?.trim()) {
-    params.set('search', filters.search.trim());
-  }
-  const query = params.toString() ? `?${params.toString()}` : '';
-  const body = await apiRequest(`/api/sessions${query}`);
-  const rawList = Array.isArray(body?.data)
-    ? body.data
-    : Array.isArray(body)
-      ? body
-      : [];
+  // The live backend exposes GET /api/sessions (paginated). Status and search
+  // filtering are applied on the normalized data because the route has no
+  // such query parameters.
+  const rawList = await fetchAllPages('/api/sessions', (body) =>
+    Array.isArray(body?.data)
+      ? body.data
+      : Array.isArray(body)
+        ? body
+        : [],
+  );
   const sessions = rawList.map(normalizeSession).filter(Boolean);
   // Merge the bidder's own participations (registration + refund status)
   // in one request instead of per-session participation calls. A failure

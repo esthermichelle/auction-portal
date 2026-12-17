@@ -55,6 +55,29 @@ export function BidderDashboardPage() {
 
   // Tab and modal state.
   const [activeTab, setActiveTab] = useState('browse');
+
+  // In live mode only fetch a secondary tab's data after it has been visited;
+  // the backend does not implement those endpoints yet.
+  const mockMode = isMockMode();
+  const [visitedTabs, setVisitedTabs] = useState(() => new Set(['browse']));
+
+  useEffect(() => {
+    setVisitedTabs(new Set(['browse']));
+  }, [user?.userId]);
+
+  useEffect(() => {
+    setVisitedTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
+
+  const loadWins = mockMode || visitedTabs.has('wins');
+  const loadPasses = mockMode || visitedTabs.has('passes');
+  const loadDeposits = mockMode || visitedTabs.has('deposits');
+
   const [registrationSessionId, setRegistrationSessionId] = useState(null);
   const [registrationSubmitting, setRegistrationSubmitting] = useState(false);
   const [registrationError, setRegistrationError] = useState('');
@@ -108,6 +131,10 @@ export function BidderDashboardPage() {
   // backend endpoint only affects its own section. Each effect is keyed
   // to the signed-in user and invalidates stale responses on change.
   useEffect(() => {
+    if (!loadWins) {
+      setWinsLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setWinsLoading(true);
     fetchMyWins()
@@ -131,9 +158,13 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.userId, refreshTick]);
+  }, [user?.userId, refreshTick, loadWins]);
 
   useEffect(() => {
+    if (!loadPasses) {
+      setPassesLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setPassesLoading(true);
     fetchMyReleasePasses()
@@ -157,9 +188,13 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.userId, refreshTick]);
+  }, [user?.userId, refreshTick, loadPasses]);
 
   useEffect(() => {
+    if (!loadDeposits) {
+      setDepositsLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setDepositsLoading(true);
     fetchMyDeposits()
@@ -183,7 +218,7 @@ export function BidderDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [user?.userId, refreshTick]);
+  }, [user?.userId, refreshTick, loadDeposits]);
 
   // Eligibility: user-level (no session) plus per-session evaluations.
   const userEvaluation = useMemo(
@@ -390,10 +425,10 @@ export function BidderDashboardPage() {
           <div className="bidder-kpi">
             <span className="bidder-kpi__label">Deposits held</span>
             <span className="bidder-kpi__value">
-              {formatMoney(depositsHeldTotal)}
+              {loadDeposits ? formatMoney(depositsHeldTotal) : '—'}
             </span>
             <span className="bidder-kpi__meta">
-              {heldDeposits.length} held
+              {loadDeposits ? `${heldDeposits.length} held` : 'Open tab to load'}
             </span>
           </div>
           <div className="bidder-kpi">
@@ -403,16 +438,18 @@ export function BidderDashboardPage() {
                 paymentsDue.length ? 'is-warn' : ''
               }`}
             >
-              {formatMoney(paymentsDueTotal)}
+              {loadWins ? formatMoney(paymentsDueTotal) : '—'}
             </span>
             <span className="bidder-kpi__meta">
-              {paymentsDue.length} approved &amp; unpaid
+              {loadWins ? `${paymentsDue.length} approved & unpaid` : 'Open tab to load'}
             </span>
           </div>
           <div className="bidder-kpi">
             <span className="bidder-kpi__label">Release passes</span>
-            <span className="bidder-kpi__value">{passes.length}</span>
-            <span className="bidder-kpi__meta">issued to this account</span>
+            <span className="bidder-kpi__value">{loadPasses ? passes.length : '—'}</span>
+            <span className="bidder-kpi__meta">
+              {loadPasses ? 'issued to this account' : 'Open tab to load'}
+            </span>
           </div>
         </div>
       </section>

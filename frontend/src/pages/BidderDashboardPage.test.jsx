@@ -14,8 +14,15 @@ const user = {
   bidderType: 'INDIVIDUAL',
 };
 
-function renderDashboard() {
-  return render(
+function jsonResponse(body, status = 200) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    json: async () => body,
+  };
+}
+
+function renderDashboard() {  return render(
     <AuthContext.Provider
       value={{
         user,
@@ -307,5 +314,41 @@ describe('BidderDashboardPage', () => {
     const lastFilters = spy.mock.calls[spy.mock.calls.length - 1][0];
     expect(lastFilters).toEqual({ search: '', status: 'ALL' });
     spy.mockRestore();
+  });
+
+  it('lazy-loads live secondary tabs on the default Browse view', async () => {
+    vi.stubEnv('VITE_BIDDER_MOCK', 'false');
+    const fetchMock = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/api/users/me/participations')) {
+        return jsonResponse({ items: [], pagination: { hasNextPage: false } });
+      }
+      return jsonResponse({ data: [], pagination: { hasNextPage: false } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderDashboard();
+
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls.some((u) => u.includes('/api/sessions'))).toBe(true);
+      expect(
+        urls.some((u) => u.includes('/api/users/me/participations')),
+      ).toBe(true);
+    });
+
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(
+      urls.every(
+        (u) =>
+          u.includes('/api/sessions') ||
+          u.includes('/api/users/me/participations'),
+      ),
+    ).toBe(true);
+    expect(screen.getAllByText('Open tab to load').length).toBe(3);
+
+    // The unimplemented endpoint is only called once its tab is opened.
+    fireEvent.click(screen.getByRole('tab', { name: 'My Wins & Payments' }));
+    expect(await screen.findByText(/not implemented/i)).toBeTruthy();
   });
 });
