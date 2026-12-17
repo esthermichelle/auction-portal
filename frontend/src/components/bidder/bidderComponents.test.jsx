@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { BrowseAuctions } from './BrowseAuctions.jsx';
+import { BidModal } from './BidModal.jsx';
 import { DepositsTab } from './DepositsTab.jsx';
 import { ReleasePassesTab } from './ReleasePassesTab.jsx';
 
@@ -62,5 +63,73 @@ describe('bidder component regressions', () => {
     );
     expect(screen.getByText('Present this pass at pickup with valid ID.')).toBeTruthy();
     expect(screen.queryByText('This is a simulated release pass.')).toBeNull();
+  });
+
+  describe('BidModal', () => {
+    const listing = {
+      listingId: 'L1',
+      title: 'Test lot',
+      startingPrice: 100,
+      minBidIncrement: 10,
+      highestBid: 0,
+      isUserHighest: false,
+    };
+
+    function renderBidModal(props = {}) {
+      return render(
+        <BidModal
+          open
+          onClose={vi.fn()}
+          listing={listing}
+          onSubmit={vi.fn()}
+          submitting={false}
+          error=""
+          {...props}
+        />,
+      );
+    }
+
+    it('rejects an empty amount instead of treating it as zero', () => {
+      const onSubmit = vi.fn();
+      renderBidModal({ onSubmit });
+      fireEvent.click(screen.getByText('Submit bid'));
+      expect(screen.getByText('Enter a numeric bid amount.')).toBeTruthy();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('rejects amounts with more than two decimal places', () => {
+      const onSubmit = vi.fn();
+      renderBidModal({ onSubmit });
+      fireEvent.change(screen.getByLabelText(/bid amount/i), {
+        target: { value: '100.123' },
+      });
+      // Bypass native step validation so the JS guard is exercised.
+      fireEvent.submit(screen.getByText('Submit bid').closest('form'));
+      expect(screen.getByText(/at most two decimal places/)).toBeTruthy();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it('disables the self-outbid checkbox while submitting', () => {
+      renderBidModal({ submitting: true, requireSelfOutbidConfirm: true });
+      expect(
+        screen.getByLabelText(/increasing my own highest bid/i).disabled,
+      ).toBe(true);
+    });
+
+    it('requires confirmation when the server flags a self-outbid', () => {
+      const onSubmit = vi.fn();
+      renderBidModal({
+        onSubmit,
+        requireSelfOutbidConfirm: true,
+        listing: { ...listing, isUserHighest: false },
+      });
+      const checkbox = screen.getByLabelText(/increasing my own highest bid/i);
+      fireEvent.change(screen.getByLabelText(/bid amount/i), {
+        target: { value: '100' },
+      });
+      fireEvent.click(checkbox);
+      fireEvent.click(screen.getByText('Submit bid'));
+      expect(onSubmit).toHaveBeenCalledWith(100, { confirmSelfOutbid: true });
+    });
   });
 });

@@ -13,6 +13,7 @@ export function BidModal({
   onSubmit,
   submitting,
   error,
+  requireSelfOutbidConfirm = false,
 }) {
   const [amount, setAmount] = useState('');
   const [localError, setLocalError] = useState('');
@@ -24,11 +25,17 @@ export function BidModal({
   const currentHighest = listing.highestBid || 0;
   const minIncrement = listing.minBidIncrement || 0;
   const minNext = minimumNextBid(listing);
-  const isSelfOutbid = listing.isUserHighest === true;
+  const isSelfOutbid =
+    listing.isUserHighest === true || Boolean(requireSelfOutbidConfirm);
 
   function handleSubmit(event) {
     event.preventDefault();
-    const value = Number(amount);
+    const trimmed = String(amount).trim();
+    if (trimmed === '') {
+      setLocalError('Enter a numeric bid amount.');
+      return;
+    }
+    const value = Number(trimmed);
     const validation = validateBidAmount(listing, value);
     if (!validation.valid) {
       setLocalError(validation.error);
@@ -85,9 +92,9 @@ export function BidModal({
           Bid amount
           <input
             type="number"
-            inputMode="numeric"
+            inputMode="decimal"
             min="0"
-            step="any"
+            step="0.01"
             value={amount}
             disabled={submitting}
             onChange={(event) => {
@@ -101,6 +108,7 @@ export function BidModal({
             <input
               type="checkbox"
               checked={confirmSelfOutbid}
+              disabled={submitting}
               onChange={(event) => setConfirmSelfOutbid(event.target.checked)}
             />
             I understand that I am increasing my own highest bid.

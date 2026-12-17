@@ -9,6 +9,7 @@ import {
   fetchMyReleasePasses,
   fetchMyWins,
   isMockMode,
+  isSelfOutbidConfirmationError,
   payForWin,
   placeBid,
   registerForSession,
@@ -60,6 +61,7 @@ export function BidderDashboardPage() {
   const [bidRequest, setBidRequest] = useState(null);
   const [bidSubmitting, setBidSubmitting] = useState(false);
   const [bidError, setBidError] = useState('');
+  const [selfOutbidRequired, setSelfOutbidRequired] = useState(false);
   const [payRequest, setPayRequest] = useState(null);
   const [paySubmitting, setPaySubmitting] = useState(false);
   const [payError, setPayError] = useState('');
@@ -312,6 +314,7 @@ export function BidderDashboardPage() {
     if (bidSubmitting) return;
     setBidRequest(null);
     setBidError('');
+    setSelfOutbidRequired(false);
   }
 
   function closePayModal() {
@@ -334,9 +337,17 @@ export function BidderDashboardPage() {
       );
       setBidRequest(null);
       setBidError('');
+      setSelfOutbidRequired(false);
       await reloadAll();
     } catch (err) {
-      setBidError(getErrorMessage(err, 'Bid failed.'));
+      if (isSelfOutbidConfirmationError(err)) {
+        setSelfOutbidRequired(true);
+        setBidError(
+          err.message || 'Confirm before raising your own highest bid.',
+        );
+      } else {
+        setBidError(err.message || 'Unable to place bid.');
+      }
     } finally {
       setBidSubmitting(false);
     }
@@ -525,6 +536,7 @@ export function BidderDashboardPage() {
             }}
             onBidRequest={(sessionId, listingId) => {
               setBidError('');
+              setSelfOutbidRequired(false);
               setBidRequest({ sessionId, listingId });
             }}
           />
@@ -569,6 +581,7 @@ export function BidderDashboardPage() {
         onSubmit={handleBidSubmit}
         submitting={bidSubmitting}
         error={bidError}
+        requireSelfOutbidConfirm={selfOutbidRequired}
       />
 
       {payTarget ? (
