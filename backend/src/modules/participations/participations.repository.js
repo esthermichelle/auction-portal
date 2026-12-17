@@ -100,18 +100,12 @@ export async function lockParticipation(bidderId, sessionId, client) {
   return rows[0] ? mapRegistration(rows[0]) : null;
 }
 
-// Locks PARTICIPATES_IN first so concurrent settlements in the same session
-// read a fresh post-commit snapshot and cannot suffer write skew.
-export async function markDepositEligibleIfSettled(
+// Caller must already hold PARTICIPATES_IN FOR UPDATE in canonical lock order.
+export async function promoteLockedDepositToEligible(
   bidderId,
   sessionId,
   client,
 ) {
-  const participation = await lockParticipation(bidderId, sessionId, client);
-  if (!participation || participation.refundStatus !== 'HELD') {
-    return participation;
-  }
-
   const { rows } = await client.query(
     `UPDATE participates_in p
      SET refund_status = 'ELIGIBLE'
@@ -129,7 +123,36 @@ export async function markDepositEligibleIfSettled(
     [bidderId, sessionId],
   );
 
-  return rows[0] ? mapRegistration(rows[0]) : participation;
+  return rows[0] ? mapRegistration(rows[0]) : null;
+}
+
+// Locks PARTICIPATES_IN first so concurrent settlements in the same session
+// read a fresh post-commit snapshot and cannot suffer write skew.
+export async function markDepositEligibleIfSettled(
+  bidderId,
+  sessionId,
+  client,
+) {
+  const participation = await lockParticipation(bidderId, sessionId, client);
+  if (!participation || participation.refundStatus !== 'HELD') {
+    return participation;
+  }
+
+  return (
+    (await promoteLockedDepositToEligible(bidderId, sessionId, client)) ??
+    participation
+  );
+}
+
+export async function markParticipationRefunded(bidderId, sessionId, client) {
+  const { rows } = await client.query(
+    `UPDATE participates_in
+     SET refund_status = 'REFUNDED'
+     WHERE bidder_id = $1 AND session_id = $2 AND refund_status = 'ELIGIBLE'
+     RETURNING ${registrationColumns}`,
+    [bidderId, sessionId],
+  );
+  return rows[0] ? mapRegistration(rows[0]) : null;
 }
 
 export async function insertDeposit({ bidderId, sessionId, amount, paymentMethod, transactionReference }, client) {
