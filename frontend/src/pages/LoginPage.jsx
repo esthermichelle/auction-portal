@@ -5,16 +5,32 @@ import { ErrorMessage } from '../components/ErrorMessage.jsx';
 import { EgyptFlagStripe, PortalBrand } from '../components/PortalBrand.jsx';
 import { homePathForRole, useAuth } from '../context/AuthContext.jsx';
 
-function homeForFrom(from, userRole) {
+function isInSection(path, prefix) {
+  return (
+    path === prefix ||
+    path.startsWith(`${prefix}/`) ||
+    path.startsWith(`${prefix}?`) ||
+    path.startsWith(`${prefix}#`)
+  );
+}
+
+export function homeForFrom(from, userRole) {
   const home = homePathForRole(userRole);
-  if (!from || typeof from !== 'string') return home;
-  if (from === '/login' || from === '/register') return home;
-
+  if (typeof from !== 'string') return home;
+  if (!from.startsWith('/') || from.startsWith('//') || from.includes('\\')) {
+    return home;
+  }
+  if (
+    isInSection(from, '/login') ||
+    isInSection(from, '/register') ||
+    isInSection(from, '/unauthorized')
+  ) {
+    return home;
+  }
   // Do not bounce a freshly logged-in user into another role's area.
-  if (from.startsWith('/admin') && userRole !== 'ADMIN') return home;
-  if (from.startsWith('/seller') && userRole !== 'SELLER') return home;
-  if (from.startsWith('/bidder') && userRole !== 'BIDDER') return home;
-
+  if (isInSection(from, '/admin') && userRole !== 'ADMIN') return home;
+  if (isInSection(from, '/seller') && userRole !== 'SELLER') return home;
+  if (isInSection(from, '/bidder') && userRole !== 'BIDDER') return home;
   return from;
 }
 

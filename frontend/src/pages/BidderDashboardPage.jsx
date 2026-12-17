@@ -360,16 +360,25 @@ export function BidderDashboardPage() {
   // --- Render ------------------------------------------------------------
 
   function handleTabKeyDown(event) {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
     event.preventDefault();
     // In RTL the arrow direction that moves "next" is reversed.
-    const rtl = document.documentElement.dir === 'rtl';
-    const forward =
-      rtl ? event.key === 'ArrowLeft' : event.key === 'ArrowRight';
+    const rtl =
+      getComputedStyle(event.currentTarget).direction === 'rtl';
     const index = TABS.findIndex((tab) => tab.id === activeTab);
-    const next = forward
-      ? (index + 1) % TABS.length
-      : (index - 1 + TABS.length) % TABS.length;
+    let next;
+    if (event.key === 'Home') {
+      next = 0;
+    } else if (event.key === 'End') {
+      next = TABS.length - 1;
+    } else {
+      const forward =
+        rtl ? event.key === 'ArrowLeft' : event.key === 'ArrowRight';
+      next = forward
+        ? (index + 1) % TABS.length
+        : (index - 1 + TABS.length) % TABS.length;
+    }
     setActiveTab(TABS[next].id);
     // Roving tabindex: the newly selected tab receives focus.
     requestAnimationFrame(() => {
@@ -381,7 +390,7 @@ export function BidderDashboardPage() {
     <div className="bidder-dashboard">
       {isMockMode() ? (
         <div
-          className="alert alert--success demo-mode-banner"
+          className="alert alert--info demo-mode-banner"
           role="status"
         >
           {DEMO_MODE_BANNER}{' '}

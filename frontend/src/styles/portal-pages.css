@@ -46,10 +46,6 @@
   color: #ffffff;
 }
 
-.app-header .portal-brand__subtitle {
-  color: #b9c9dd;
-}
-
 .app-title {
   font-weight: 600;
   font-size: 1rem;
@@ -402,10 +398,10 @@
   color: var(--text-main);
 }
 
-/* --- Login page (split layout) ---
-   Scoped under .login-page so the shared .auth-* styles keep serving
-   Register and Unauthorized byte-for-byte. Warm-paper ramp local to
-   this page; navy ink and Royal Gold carry the brand. */
+/* --- Login & Register pages (split layout) ---
+   Scoped under .login-page (shared by Login and Register pages).
+   Warm-paper ramp local to these pages; navy ink and Royal Gold carry
+   the brand. */
 
 .login-page {
   --login-paper: #f7f4ee;
@@ -622,6 +618,9 @@
 
 .login-page__field input:focus {
   border-color: var(--login-ink);
+}
+
+.login-page__field input:focus:not(:focus-visible) {
   outline: none;
 }
 

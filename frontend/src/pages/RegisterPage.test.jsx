@@ -9,6 +9,10 @@ function jsonResponse(status, body) {
   return { status, ok: status >= 200 && status < 300, json: async () => body };
 }
 
+function futureDateOnly(days = 365) {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+}
+
 const BIDDER_USER = {
   userId: '7',
   email: 'bidder@example.com',
@@ -76,7 +80,7 @@ describe('registration payload builders (backend contract)', () => {
       companyName: 'Example Trading Company',
       commercialRegisterNo: '123456',
       taxRegisterNo: '987654',
-      taxCardExpiryDate: '2027-12-31',
+      taxCardExpiryDate: futureDateOnly(400),
     });
 
     expect(payload).toEqual({
@@ -87,7 +91,7 @@ describe('registration payload builders (backend contract)', () => {
       companyName: 'Example Trading Company',
       commercialRegisterNo: '123456',
       taxRegisterNo: '987654',
-      taxCardExpiryDate: '2027-12-31',
+      taxCardExpiryDate: futureDateOnly(400),
     });
   });
 
@@ -122,7 +126,46 @@ describe('registration payload builders (backend contract)', () => {
 
 describe('RegisterPage UI', () => {
   beforeEach(() => setCsrfToken(null));
-  afterEach(() => setCsrfToken(null));
+  afterEach(() => {
+    setCsrfToken(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('has no native maxlength on National ID and sanitizes formatted paste input', async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === '/api/auth/me') return jsonResponse(401, { error: 'x' });
+      return jsonResponse(404, { error: 'not found' });
+    });
+    renderRegister(fetchMock);
+    await waitFor(() => expect(screen.getByText('Individual Bidder')).toBeTruthy());
+    const input = screen.getByLabelText(/national id/i);
+    expect(input.hasAttribute('maxlength')).toBe(false);
+    fireEvent.change(input, { target: { value: '2850-1011-2345-67' } });
+    await waitFor(() => expect(input.value).toBe('28501011234567'));
+  });
+
+  it('tolerates null validation detail entries from the backend', async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === '/api/auth/me') return jsonResponse(401, { error: 'x' });
+      if (url === '/api/auth/register') {
+        return jsonResponse(400, {
+          error: 'Validation failed',
+          details: [null, 42, { path: ['email'], message: 'Email is invalid.' }],
+        });
+      }
+      return jsonResponse(404, { error: 'not found' });
+    });
+    renderRegister(fetchMock);
+    await waitFor(() => expect(screen.getByText('Individual Bidder')).toBeTruthy());
+    fireEvent.click(screen.getByText('Dealer / Company'));
+    fillCommon();
+    fireEvent.change(screen.getByLabelText(/company name/i), { target: { value: 'Example Co' } });
+    fireEvent.change(screen.getByLabelText(/commercial register/i), { target: { value: '123' } });
+    fireEvent.change(screen.getByLabelText(/tax register/i), { target: { value: '456' } });
+    fireEvent.change(screen.getByLabelText(/tax card expiry/i), { target: { value: futureDateOnly(400) } });
+    fireEvent.click(screen.getByRole('button', { name: /^register$/i }));
+    expect(await screen.findByText('Email is invalid.')).toBeTruthy();
+  });
 
   it('does not offer public ADMIN or SELLER registration', async () => {
     renderRegister(vi.fn(async () => jsonResponse(401, { error: 'Authentication required' })));
@@ -205,7 +248,7 @@ describe('RegisterPage UI', () => {
     });
     fireEvent.change(screen.getByLabelText(/tax register/i), { target: { value: '987654' } });
     fireEvent.change(screen.getByLabelText(/tax card expiry/i), {
-      target: { value: '2027-12-31' },
+      target: { value: futureDateOnly(400) },
     });
     fireEvent.click(screen.getByRole('button', { name: /^register$/i }));
 
@@ -221,7 +264,7 @@ describe('RegisterPage UI', () => {
       companyName: 'Example Trading Company',
       commercialRegisterNo: '123456',
       taxRegisterNo: '987654',
-      taxCardExpiryDate: '2027-12-31',
+      taxCardExpiryDate: futureDateOnly(400),
     });
   });
 
@@ -625,7 +668,7 @@ describe('registration validation rules', () => {
       validateRegistration({ ...base, taxCardExpiryDate: 'not-a-date' }).taxCardExpiryDate,
     ).toMatch(/future/);
     expect(
-      validateRegistration({ ...base, taxCardExpiryDate: '2027-12-31' }).taxCardExpiryDate,
+      validateRegistration({ ...base, taxCardExpiryDate: futureDateOnly(400) }).taxCardExpiryDate,
     ).toBeUndefined();
   });
 

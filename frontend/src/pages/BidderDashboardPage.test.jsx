@@ -101,6 +101,18 @@ describe('BidderDashboardPage', () => {
     ).toBeTruthy();
   });
 
+  it('supports Home and End keys on the tablist', async () => {
+    renderDashboard();
+    await screen.findByText('Ministry of Finance — Surplus Government Fleet Vehicles');
+    const browseTab = screen.getByRole('tab', { name: 'Browse Auctions' });
+    browseTab.focus();
+    fireEvent.keyDown(browseTab, { key: 'End' });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Deposits' }).getAttribute('aria-selected')).toBe('true'));
+    const depositsTab = screen.getByRole('tab', { name: 'Deposits' });
+    fireEvent.keyDown(depositsTab, { key: 'Home' });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Browse Auctions' }).getAttribute('aria-selected')).toBe('true'));
+  });
+
   it('opens the registration dialog, shows eligibility and deposit, and confirms registration', async () => {
     renderDashboard();
 

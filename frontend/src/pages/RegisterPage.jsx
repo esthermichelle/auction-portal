@@ -274,7 +274,8 @@ export function RegisterPage() {
 
   function updateField(name, value) {
     // Email is normalized as it is typed; every other value is kept verbatim.
-    const next = name === 'email' ? value.toLowerCase() : value;
+    const next =
+      name === 'email' ? String(value ?? '').toLowerCase() : value;
     setForm((prev) => ({ ...prev, [name]: next }));
 
     if (fieldErrors[name]) {
@@ -363,10 +364,13 @@ export function RegisterPage() {
       const unmappedMessages = [];
 
       for (const detail of details) {
-        const path = Array.isArray(detail?.path) ? detail.path[0] : detail.path;
+        if (!detail || typeof detail !== 'object') {
+          continue;
+        }
+        const path = Array.isArray(detail.path) ? detail.path[0] : detail.path;
         if (typeof path === 'string' && KNOWN_FIELDS.has(path)) {
-          if (!mapped[path] && detail?.message) mapped[path] = detail.message;
-        } else if (detail?.message) {
+          if (!mapped[path] && detail.message) mapped[path] = detail.message;
+        } else if (detail.message) {
           unmappedMessages.push(detail.message);
         }
       }
@@ -598,7 +602,6 @@ export function RegisterPage() {
                       type="text"
                       inputMode="numeric"
                       autoComplete="off"
-                      maxLength={14}
                       required
                       disabled={submitting}
                       value={form.nationalId}
@@ -657,6 +660,7 @@ export function RegisterPage() {
                   <Field
                     id="register-tax-expiry"
                     label="Tax card expiry date"
+                    hint="Must be a future date (UTC). Near midnight in Cairo, use tomorrow's UTC date if needed."
                     error={fieldErrors.taxCardExpiryDate}
                     type="date"
                     min={minExpiryDate}

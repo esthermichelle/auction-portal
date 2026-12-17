@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '../api/client.js';
 import { AuthProvider } from '../context/AuthContext.jsx';
-import { LoginPage } from './LoginPage.jsx';
+import { LoginPage, homeForFrom } from './LoginPage.jsx';
 
 function jsonResponse(status, body) {
   return { status, ok: status >= 200 && status < 300, json: async () => body };
@@ -55,6 +55,28 @@ function fillAndSubmit() {
   });
   fireEvent.click(screen.getByRole('button', { name: /^log in$/i }));
 }
+
+describe('homeForFrom redirect hardening', () => {
+  it.each([
+    ['/admin/audit-logs', 'ADMIN', '/admin/audit-logs'],
+    ['/admin/audit-logs', 'BIDDER', '/bidder'],
+    ['/administrator', 'BIDDER', '/administrator'],
+    ['//evil.example', 'BIDDER', '/bidder'],
+    ['/\\evil.example', 'BIDDER', '/bidder'],
+    ['https://evil.example', 'BIDDER', '/bidder'],
+    ['/unauthorized', 'BIDDER', '/bidder'],
+    ['/login', 'BIDDER', '/bidder'],
+    ['/register', 'BIDDER', '/bidder'],
+    ['/login?next=/bidder', 'BIDDER', '/bidder'],
+    ['/seller/panel', 'BIDDER', '/bidder'],
+    ['/bidder?tab=wins#top', 'BIDDER', '/bidder?tab=wins#top'],
+    ['', 'BIDDER', '/bidder'],
+    [null, 'BIDDER', '/bidder'],
+    [undefined, 'ADMIN', '/admin'],
+  ])('homeForFrom(%j, %s) = %j', (from, role, expected) => {
+    expect(homeForFrom(from, role)).toBe(expected);
+  });
+});
 
 describe('LoginPage', () => {
   beforeEach(() => setCsrfToken(null));
