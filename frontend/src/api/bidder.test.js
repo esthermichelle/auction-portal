@@ -7,6 +7,7 @@ import {
   fetchMyWins,
   fetchMyReleasePasses,
   fetchMyParticipations,
+  isSelfOutbidConfirmationError,
   minimumNextBid,
   normalizeParticipation,
   normalizeSession,
@@ -256,6 +257,25 @@ describe('session status mapping and bid validation', () => {
     );
     expect(result.valid).toBe(true);
   });
+
+  it('rejects zero, negative and over-precise bids', () => {
+    const listing = { startingPrice: 100, minBidIncrement: 1, highestBid: 0 };
+    expect(validateBidAmount(listing, 0).valid).toBe(false);
+    expect(validateBidAmount(listing, -5).valid).toBe(false);
+    expect(validateBidAmount(listing, 100.123).valid).toBe(false);
+    expect(validateBidAmount(listing, 100.123).error).toMatch(/two decimal places/);
+    expect(validateBidAmount(listing, 100.25).valid).toBe(true);
+  });
+
+  it('detects the self-outbid confirmation error code in a 409 response', () => {
+    const err = Object.assign(new Error('Confirm before raising your own bid.'), {
+      status: 409,
+      details: { code: 'SELF_OUTBID_CONFIRMATION_REQUIRED' },
+    });
+    expect(isSelfOutbidConfirmationError(err)).toBe(true);
+    expect(isSelfOutbidConfirmationError(new Error('nope'))).toBe(false);
+    expect(isSelfOutbidConfirmationError(null)).toBe(false);
+  });
 });
 
 describe('normalizeSession', () => {
@@ -282,7 +302,39 @@ describe('normalizeSession', () => {
     expect(session.status).toBe('UPCOMING');
     expect(session.depositRequired).toBe(5000);
     expect(session.items[0].listingId).toBe('10');
-    expect(session.items[0].itemId).toBe('10');
+    expect(session.items[0].lotId).toBe('5');
+    expect(session.items[0].itemId).toBe('5');
+  });
+
+  it('falls back itemId to listingId when no lotId is present', () => {
+    const session = normalizeSession({
+      sessionId: 2,
+      listings: [{ listingId: 20 }],
+    });
+    expect(session.items[0].lotId).toBeNull();
+    expect(session.items[0].itemId).toBe('20');
+  });
+
+  it('maps BULK_AND_SCRAP sessionType to DEALER-only bidders', () => {
+    const session = normalizeSession({
+      sessionId: 3,
+      sessionStatus: 'LIVE',
+      sessionType: 'BULK_AND_SCRAP',
+      listings: [],
+    });
+    expect(session.sessionType).toBe('BULK_AND_SCRAP');
+    expect(session.allowedBidderTypes).toEqual(['DEALER']);
+
+    const individual = evaluateBidderEligibility(verifiedBidder, session);
+    expect(individual.eligible).toBe(false);
+    expect(individual.checks.find((c) => c.key === 'bidderType').passed).toBe(false);
+
+    const dealer = evaluateBidderEligibility(
+      userWith({ bidderType: 'DEALER', taxCardExpiryDate: futureDateOnly() }),
+      session,
+    );
+    expect(dealer.eligible).toBe(true);
+    expect(dealer.checks.find((c) => c.key === 'bidderType').passed).toBe(true);
   });
 });
 

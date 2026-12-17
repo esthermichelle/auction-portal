@@ -57,7 +57,6 @@ function notImplemented(endpoint) {
 //   SCHEDULED -> UPCOMING, LIVE -> OPEN, CLOSED/CANCELLED/SUSPENDED -> CLOSED
 // ---------------------------------------------------------------------------
 
-const JOINABLE_STATUSES = new Set(['OPEN', 'UPCOMING', 'SCHEDULED', 'LIVE']);
 const NON_JOINABLE_RAW_STATUSES = new Set([
   'DRAFT',
   'PENDING_APPROVAL',
@@ -232,11 +231,26 @@ function toId(value) {
   return String(value);
 }
 
+function resolveAllowedBidderTypes(raw) {
+  if (Array.isArray(raw?.allowedBidderTypes)) {
+    return raw.allowedBidderTypes.map((t) => String(t).toUpperCase());
+  }
+  const sessionType = String(
+    raw?.sessionType ?? raw?.session_type ?? '',
+  ).toUpperCase();
+  if (sessionType === 'BULK_AND_SCRAP') {
+    return ['DEALER'];
+  }
+  return null;
+}
+
 function normalizeListing(listing, index) {
   const listingId = toId(listing?.listingId ?? listing?.listing_id);
-  const itemId = toId(listing?.itemId ?? listing?.item_id ?? listingId);
+  const lotId = toId(listing?.lotId ?? listing?.lot_id);
+  const itemId = toId(listing?.itemId ?? listing?.item_id ?? lotId ?? listingId);
   return {
     listingId,
+    lotId,
     itemId,
     lotNumber: listing?.lotNumber ? String(listing.lotNumber) : `Lot #${index + 1}`,
     title: listing?.title ? String(listing.title) : `Listing ${listingId}`,
@@ -261,6 +275,7 @@ export function normalizeSession(raw) {
   const endsAt = raw.endsAt ?? raw.endTime ?? null;
   const depositRequired =
     raw.depositRequired !== undefined ? raw.depositRequired : raw.depositAmount ?? null;
+  const sessionType = raw.sessionType ?? raw.session_type ?? null;
   const items = Array.isArray(raw.items)
     ? raw.items.map(normalizeListing)
     : Array.isArray(raw.listings)
@@ -272,13 +287,12 @@ export function normalizeSession(raw) {
     title: raw.title ? String(raw.title) : `Auction session ${toId(raw.sessionId ?? raw.session_id)}`,
     authority: raw.authority ? String(raw.authority) : '—',
     location: raw.location ? String(raw.location) : '—',
+    sessionType: sessionType ? String(sessionType).toUpperCase() : null,
     status: sessionDisplayStatus(status),
     statusRaw: status ? String(status) : null,
     endsAt,
     depositRequired: depositRequired === null || depositRequired === undefined ? null : toNumber(depositRequired),
-    allowedBidderTypes: Array.isArray(raw.allowedBidderTypes)
-      ? raw.allowedBidderTypes.map((t) => String(t).toUpperCase())
-      : null,
+    allowedBidderTypes: resolveAllowedBidderTypes(raw),
     registered: Boolean(raw.registered),
     depositStatus: raw.depositStatus ? String(raw.depositStatus) : null,
     items,
@@ -326,10 +340,23 @@ export function minimumNextBid(listing) {
   return Math.max(startingPrice, current + step);
 }
 
+function hasAtMostTwoDecimals(value) {
+  return Math.abs(value * 100 - Math.round(value * 100)) <= 1e-6;
+}
+
 export function validateBidAmount(listing, amount) {
   const minNext = minimumNextBid(listing);
   if (typeof amount !== 'number' || !Number.isFinite(amount)) {
     return { valid: false, error: 'Enter a numeric bid amount.' };
+  }
+  if (amount <= 0) {
+    return { valid: false, error: 'Bid amount must be greater than zero.' };
+  }
+  if (!hasAtMostTwoDecimals(amount)) {
+    return {
+      valid: false,
+      error: 'Bid amount can have at most two decimal places.',
+    };
   }
   if (amount < minNext) {
     return {
@@ -338,6 +365,16 @@ export function validateBidAmount(listing, amount) {
     };
   }
   return { valid: true, minNext };
+}
+
+export function isSelfOutbidConfirmationError(err) {
+  if (!err || typeof err !== 'object') return false;
+  return (
+    err.details?.code === 'SELF_OUTBID_CONFIRMATION_REQUIRED' ||
+    err.data?.details?.code === 'SELF_OUTBID_CONFIRMATION_REQUIRED' ||
+    err.body?.details?.code === 'SELF_OUTBID_CONFIRMATION_REQUIRED' ||
+    err.code === 'SELF_OUTBID_CONFIRMATION_REQUIRED'
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -491,14 +528,6 @@ export async function placeBid(sessionId, listingId, amount, user, options = {})
       },
     },
   );
-}
-
-export async function fetchMyParticipation(sessionId) {
-  if (isMockMode()) {
-    const mock = await loadMockApi();
-    return mock.fetchSessionParticipation(sessionId);
-  }
-  return fetchSessionParticipation(sessionId);
 }
 
 export async function fetchMyWins() {
