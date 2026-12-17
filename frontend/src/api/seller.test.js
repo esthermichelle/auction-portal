@@ -13,6 +13,9 @@ import {
   validateMoneyString,
 } from './seller.js';
 import { resetSellerMock as resetState } from './sellerMock.js';
+import { apiRequest } from './client.js';
+
+vi.mock('./client.js', () => ({ apiRequest: vi.fn() }));
 
 describe('seller API helpers', () => {
   beforeEach(() => {
@@ -23,6 +26,7 @@ describe('seller API helpers', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.clearAllMocks();
   });
 
   it('validates positive decimal money and listing price over deposit', () => {
@@ -58,7 +62,7 @@ describe('seller API helpers', () => {
     });
     expect(lot.lotStatus).toBe('AVAILABLE');
     await expect(createSellerLot({ lotType: 'BULK', yardId: '1', items: [
-      { description: 'A', chassisNumber: 'DUP' }, { description: 'B', chassisNumber: 'dup' },
+      { itemType: 'CAR', description: 'A', chassisNumber: 'DUP' }, { itemType: 'CAR', description: 'B', chassisNumber: 'dup' },
     ] })).rejects.toThrow(/unique/);
   });
 
@@ -76,5 +80,54 @@ describe('seller API helpers', () => {
     expect(pass.releasePassCode).toMatch(/^RP-[0-9A-F]{12}$/);
     expect(await fetchListingReleasePass('304')).toEqual(pass);
     await expect(issueListingReleasePass('304')).rejects.toThrow(/already issued/);
+  });
+
+  it('sends backend-compliant lot payloads in live mode', async () => {
+    vi.stubEnv('VITE_SELLER_MOCK', '');
+    apiRequest.mockResolvedValue({ lotId: 55, lotType: 'SINGLE', items: [] });
+    const payload = {
+      lotType: 'SINGLE',
+      yardId: '1',
+      items: [{
+        itemType: 'CAR', description: ' Vehicle ', photoUrl: null, bodyId: null,
+        chassisNumber: 'CHASSIS-55', engineCc: 1600, condition: null,
+      }],
+    };
+    await createSellerLot(payload);
+    expect(apiRequest).toHaveBeenCalledWith('/api/lots', { method: 'POST', body: payload });
+    expect(apiRequest.mock.calls[0][1].body.items[0]).toMatchObject({
+      itemType: 'CAR', engineCc: 1600, photoUrl: null, bodyId: null, condition: null,
+    });
+  });
+
+  it('treats missing release passes as null and rethrows other lookup errors', async () => {
+    vi.stubEnv('VITE_SELLER_MOCK', '');
+    apiRequest.mockRejectedValueOnce(Object.assign(new Error('Missing'), { status: 404 }));
+    await expect(fetchListingReleasePass('999')).resolves.toBeNull();
+    const failure = Object.assign(new Error('Unavailable'), { status: 503 });
+    apiRequest.mockRejectedValueOnce(failure);
+    await expect(fetchListingReleasePass('999')).rejects.toBe(failure);
+  });
+
+  it('enforces mock item and listing invariants', async () => {
+    await expect(createSellerLot({
+      lotType: 'SINGLE', yardId: '1',
+      items: [{ itemType: 'CAR', description: 'Duplicate', chassisNumber: 'jtdbr32e202010001' }],
+    })).rejects.toThrow(/unique across all lots/i);
+    await expect((await import('./sellerMock.js')).addItemToSellerLot('101', {
+      itemType: 'CAR', description: 'Extra', chassisNumber: 'NEW-CHASSIS',
+    })).rejects.toThrow(/SINGLE lots/);
+    await expect((await import('./sellerMock.js')).deleteSellerItem('1001'))
+      .rejects.toThrow(/cannot contain fewer than/);
+    await expect((await import('./sellerMock.js')).deleteSellerItem('1002'))
+      .rejects.toThrow(/cannot contain fewer than/);
+    await expect((await import('./sellerMock.js')).deleteSellerItem('1004'))
+      .rejects.toThrow(/cannot contain fewer than/);
+    await expect((await import('./sellerMock.js')).updateSellerItem('1001', {
+      chassisNumber: 'KMHD841CBJU000102',
+    })).rejects.toThrow(/unique across all lots/i);
+    await expect((await import('./sellerMock.js')).updateDraftListing('201', '301', {
+      startingPrice: '5000',
+    })).rejects.toThrow(/exceed the session deposit/);
   });
 });
