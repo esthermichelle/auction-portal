@@ -6,6 +6,7 @@ import { AuthProvider } from './context/AuthContext.jsx';
 import './index.css';
 import './styles/bidder.css';
 import './styles/portal-pages.css';
+import './styles/seller.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
