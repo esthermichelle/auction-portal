@@ -157,8 +157,88 @@ to `/unauthorized`. The shared `Layout` shows role-based navigation (admins
 also get **Audit Logs**), the signed-in email/role, status banners, and an
 accessible logout confirmation (native `<dialog>` with focus management).
 
-Bidder, seller, and admin home pages are placeholders for later issues —
-there are no fake auction/bidding/payment APIs wired up yet.
+The bidder home is the full **Bidder Dashboard** (see below); seller and
+admin home pages are placeholders for later issues.
+
+## Bidder dashboard (`/bidder`)
+
+`src/pages/BidderDashboardPage.jsx` implements Issue #71 behind the
+`BIDDER` route guard. Features:
+
+- **Dashboard hero** — account eligibility, deposits held, payments due,
+  and release-pass KPIs, plus an eligibility checklist
+  (`evaluateBidderEligibility` in `src/api/bidder.js`) covering auth,
+  `BIDDER` role, `ACTIVE` account, `verificationStatus === 'VERIFIED'`,
+  dealer tax-card validity, allowed bidder types, and session status.
+- **Browse Auctions** — searchable/filterable session cards (title,
+  authority, location, status, closing date, required refundable deposit,
+  registration state) with lot cards (lot number, title, category,
+  condition, starting price, minimum increment, current highest bid, bid
+  count, leading indicator) and a registration dialog.
+- **Bid dialog** — current highest bid, starting price, increment,
+  computed minimum valid next bid, quick increment buttons, and
+  client-side validation that rejects bids below the minimum.
+- **My Wins & Payments** — won lots, deposit applied, remaining balance,
+  seller approval state, payment status/deadline, and checkout that is
+  only enabled for approved wins.
+- **Release Passes** — printable pass cards (pass number, verification
+  code, item/session, issuing authority, pickup location, issue/expiry
+  dates, status). Mock passes carry a DEMO watermark.
+- **Deposits** — deposit table (ID, session, reference, amount, status,
+  last updated) with held/applied/refunded/forfeited summaries. Backend
+  statuses `HELD`/`ELIGIBLE`/`REFUNDED`/`FORFEITED` are shown with
+  `ELIGIBLE` labelled "Applied".
+
+Session statuses from the backend are mapped for display:
+`SCHEDULED → UPCOMING`, `LIVE → OPEN`, `CLOSED/CANCELLED/SUSPENDED →
+CLOSED`. Bids reference `listingId` (never an item ID).
+
+### Live backend routes used
+
+| Endpoint | Status |
+| --- | --- |
+| `GET /api/sessions` | live (sessions + listings) |
+| `POST /api/sessions/:sessionId/register` | live (registration + deposit) |
+| `POST /api/listings/:listingId/bids` | live (`{ bidAmount }`) |
+| `GET /api/sessions/:sessionId/participation`, `GET /api/users/me/participations` | live |
+| `GET /api/bidder/wins` | **not implemented** |
+| `POST /api/payments` | **not implemented** |
+| `GET /api/release-passes` | **not implemented** |
+| `GET /api/deposits` | **not implemented** |
+
+When mock mode is off, the unimplemented endpoints throw
+`ApiNotImplementedError` with a clear message — the UI never fabricates a
+successful live payment, bid, or release pass. Each tab has independent
+loading/error/empty states, so one missing endpoint does not break the
+rest of the dashboard.
+
+### Mock (demo) mode
+
+Mock mode is **development-only** and requires an explicit opt-in:
+
+```bash
+# frontend/.env.local  (never committed)
+VITE_BIDDER_MOCK=true
+# Optional: evaluate eligibility as VERIFIED for the demo only
+VITE_BIDDER_MOCK_VERIFICATION=VERIFIED
+```
+
+- Gated by `import.meta.env.DEV && VITE_BIDDER_MOCK === 'true'`; in a
+  production build `isMockMode()` folds to `false` and the mock module is
+  not bundled at all.
+- Uses in-memory sample data (`src/api/bidderMock.js`) that resets on
+  page refresh; a persistent banner labels every simulated action, and
+  mock release passes show a DEMO watermark.
+- The verification override only affects the local eligibility
+  evaluation — it never mutates `AuthContext`/the real user and is never
+  sent to the backend.
+
+To switch to live APIs: unset `VITE_BIDDER_MOCK` (or set it to `false`)
+and restart `npm run dev`. Browsing, registration, and bidding go through
+the verified routes above immediately; wins, payments, release passes,
+and deposits start working as soon as those backend modules are merged —
+no frontend change is required beyond removing the not-implemented
+handling if desired.
 
 ## Audit logs (admin)
 
@@ -181,13 +261,17 @@ npm test   # vitest run --environment jsdom (see vitest.config.js)
 
 Coverage includes the API client (credentials, CSRF rules, 401/204/error
 handling), `AuthContext` session bootstrap and logout, registration payload
-contracts, route guards, and the audit-logs list/detail contracts. Tests
-mock `fetch`; they do not need PostgreSQL or a running backend.
+contracts, route guards, and the audit-logs list/detail contracts, plus the
+bidder eligibility/API adapter (`src/api/bidder.test.js`) and dashboard
+workflows (`src/pages/BidderDashboardPage.test.jsx`) — 108 tests in total.
+Tests mock `fetch`; they do not need PostgreSQL or a running backend.
 
 ## Current limitations
 
-- Auction browsing, bidding, payments, and release passes have no backend
-  integration yet; their home pages are placeholders.
+- Wins, payments, release passes, and deposits have no backend endpoints
+  yet; in mock mode they are clearly labelled simulations, and with mock
+  mode disabled they fail with `ApiNotImplementedError` instead of
+  pretending to succeed.
 - `POST /api/auth/logout-all` and password change are backend-supported
   but have no dedicated UI in this issue.
 - Frontend-only disabling (e.g. read-only banners) is a UX aid; the
