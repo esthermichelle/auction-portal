@@ -1,3 +1,4 @@
+import * as itemPhotosService from './item-photos.service.js';
 import * as lotsService from './lots.service.js';
 
 export async function listLots(req, res) {
@@ -47,4 +48,21 @@ export async function updateItem(req, res) {
 export async function deleteItem(req, res) {
   await lotsService.deleteItem(req.validated.params.itemId);
   res.status(204).send();
+}
+
+export async function setItemPhoto(req, res) {
+  const item = await itemPhotosService.setItemPhoto(
+    req.validated.params.itemId,
+    req.file.buffer,
+    req.app.locals.photoStorage,
+  );
+  res.status(200).json(item);
+}
+
+export async function removeItemPhoto(req, res) {
+  const item = await itemPhotosService.removeItemPhoto(
+    req.validated.params.itemId,
+    req.app.locals.photoStorage,
+  );
+  res.status(200).json(item);
 }

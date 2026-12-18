@@ -60,6 +60,7 @@ describe('parseEnv', () => {
       ...BASE_ENV,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://auctions.gov.eg',
+      PUBLIC_API_URL: 'https://api.auctions.gov.eg',
     });
     expect(prodConfig.corsOrigins).toEqual(['https://auctions.gov.eg']);
   });
@@ -192,6 +193,7 @@ describe('parseEnv', () => {
         ...BASE_ENV,
         NODE_ENV: 'production',
         CORS_ORIGINS: 'https://a.test',
+        PUBLIC_API_URL: 'https://api.a.test',
       }).jobsEnabled,
     ).toBe(true);
     expect(parseEnv({ ...BASE_ENV, NODE_ENV: 'test' }).jobsEnabled).toBe(false);
@@ -219,5 +221,35 @@ describe('parseEnv', () => {
       parseEnv({ ...BASE_ENV, JOBS_INTERVAL_SECONDS: '60' })
         .jobsIntervalSeconds,
     ).toBe(60);
+  });
+});
+
+describe('upload settings', () => {
+  it('defaults the uploads folder and public URL outside production', () => {
+    const config = parseEnv({ ...BASE_ENV, PORT: '8123' });
+    expect(config.uploadsDir).toMatch(/[\\/]backend[\\/]uploads$/);
+    expect(config.publicApiUrl).toBe('http://localhost:8123');
+  });
+
+  it('trims a trailing slash and rejects bad PUBLIC_API_URL values', () => {
+    expect(
+      parseEnv({ ...BASE_ENV, PUBLIC_API_URL: 'https://api.portal.gov.eg/' })
+        .publicApiUrl,
+    ).toBe('https://api.portal.gov.eg');
+    for (const bad of ['not a url', 'ftp://x.eg', 'https://x.eg/?a=1']) {
+      expect(() => parseEnv({ ...BASE_ENV, PUBLIC_API_URL: bad })).toThrow(
+        /PUBLIC_API_URL/,
+      );
+    }
+  });
+
+  it('requires PUBLIC_API_URL in production', () => {
+    expect(() =>
+      parseEnv({
+        ...BASE_ENV,
+        NODE_ENV: 'production',
+        CORS_ORIGINS: 'https://auctions.gov.eg',
+      }),
+    ).toThrow(/PUBLIC_API_URL is required/);
   });
 });
