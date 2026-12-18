@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AUDIT_ACTOR_TYPE_VALUES,
   AUDIT_LOG_TYPE_VALUES,
@@ -73,6 +74,15 @@ function targetLabel(log) {
     return id ? `Session ${id}` : 'Session';
   }
   return '—';
+}
+
+function targetLink(log) {
+  const label = targetLabel(log);
+  if (log?.sessionLog) {
+    const sessionId = log.sessionLog.sessionId ?? log.sessionLog.session?.sessionId;
+    return sessionId ? <Link to={`/admin/sessions/${encodeURIComponent(sessionId)}`}>{label}</Link> : label;
+  }
+  return log?.userLog ? <Link to="/admin/users">{label}</Link> : label;
 }
 
 function detailErrorMessage(err) {
@@ -534,7 +544,7 @@ export function AuditLogsPage() {
                   <td>{actorLabel(log)}</td>
                   <td>{log.logType ?? '—'}</td>
                   <td>{log.actionType ?? '—'}</td>
-                  <td>{targetLabel(log)}</td>
+                  <td>{targetLink(log)}</td>
                   <td>
                     <button
                       type="button"

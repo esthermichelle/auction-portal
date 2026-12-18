@@ -50,9 +50,9 @@ describe('Layout navigation', () => {
   beforeEach(() => setCsrfToken(null));
   afterEach(() => setCsrfToken(null));
 
-  it('admin sees Browse Auctions, Dashboard, Audit Logs, and Account', async () => {
+  it('admin sees Browse Auctions, Dashboard, Users, Sessions, Reference Data, Audit Logs, and Account', async () => {
     await renderLayout('ADMIN', '/admin');
-    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard', 'Users', 'Reference Data', 'Audit Logs', 'Account']);
+    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard', 'Users', 'Sessions', 'Reference Data', 'Audit Logs', 'Account']);
     expect(screen.queryByRole('link', { name: /^home$/i })).toBeNull();
   });
 

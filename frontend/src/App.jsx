@@ -16,6 +16,8 @@ import { ListingDetailPage } from './pages/ListingDetailPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
 import { AdminReferenceDataPage } from './pages/AdminReferenceDataPage.jsx';
 import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
+import { AdminSessionsPage } from './pages/AdminSessionsPage.jsx';
+import { AdminSessionDetailPage } from './pages/AdminSessionDetailPage.jsx';
 
 function AdminDashboard() {
   return (
@@ -73,6 +75,22 @@ function AdminUsers() {
   );
 }
 
+function AdminSessions() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout><AdminSessionsPage /></Layout>
+    </ProtectedRoute>
+  );
+}
+
+function AdminSessionDetail() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout><AdminSessionDetailPage /></Layout>
+    </ProtectedRoute>
+  );
+}
+
 function Account() {
   return (
     <ProtectedRoute allowedRoles={['ADMIN', 'SELLER', 'BIDDER']}>
@@ -96,6 +114,8 @@ export function App() {
       <Route path="/account" element={<Account />} />
       <Route path="/admin/reference-data" element={<AdminReferenceData />} />
       <Route path="/admin/users" element={<AdminUsers />} />
+      <Route path="/admin/sessions" element={<AdminSessions />} />
+      <Route path="/admin/sessions/:sessionId" element={<AdminSessionDetail />} />
       <Route path="/bidder" element={<BidderDashboard />} />
       <Route path="/seller" element={<SellerDashboard />} />
       <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />

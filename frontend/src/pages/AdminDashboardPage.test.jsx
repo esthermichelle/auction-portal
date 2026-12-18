@@ -25,9 +25,10 @@ afterEach(() => {
 });
 
 describe("AdminDashboardPage", () => {
-  it('links to users governance and reference data workspaces', async () => {
+  it('links to users, sessions, and reference data workspaces', async () => {
     render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Users' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sessions' }).getAttribute('href')).toBe('/admin/sessions');
     expect(screen.getByRole('link', { name: 'Reference Data' }).getAttribute('href')).toBe('/admin/reference-data');
   });
   it("requires confirmation before closing a live auction session", async () => {
