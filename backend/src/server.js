@@ -3,9 +3,11 @@ import { env } from './config/env.js';
 import { pool, verifyDatabaseConnection } from './db/pool.js';
 import { createJobRunner } from './jobs/jobRunner.js';
 import { jobTasks } from './jobs/jobs.tasks.js';
+import { attachRealtime } from './realtime/realtime.server.js';
 
 let server;
 let jobRunner;
+let realtime;
 let isShuttingDown = false;
 
 async function shutdown(reason, exitCode = 0) {
@@ -28,6 +30,10 @@ async function shutdown(reason, exitCode = 0) {
     // Let a running job pass finish before the pool closes under it.
     if (jobRunner) {
       await jobRunner.stop();
+    }
+    // Upgraded WebSocket connections are not closed by server.close().
+    if (realtime) {
+      await realtime.close();
     }
     if (server) {
       await new Promise((resolve, reject) => {
@@ -74,6 +80,8 @@ async function start() {
   server = app.listen(env.port, () => {
     console.log(`Server listening on port ${env.port} (${env.nodeEnv})`);
   });
+
+  realtime = attachRealtime(server, { config: env });
 
   if (env.jobsEnabled) {
     jobRunner = createJobRunner({

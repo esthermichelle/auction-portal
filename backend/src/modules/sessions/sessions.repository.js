@@ -121,6 +121,14 @@ export async function sessionExists(sessionId, client = pool) {
   return rows[0].session_exists;
 }
 
+export async function findSessionStatus(sessionId, client = pool) {
+  const { rows } = await client.query(
+    'SELECT session_status FROM auction_session WHERE session_id = $1',
+    [sessionId],
+  );
+  return rows[0]?.session_status ?? null;
+}
+
 export async function updateSessionStatus(sessionId, status, client) {
   const { rows } = await client.query(
     `UPDATE auction_session SET session_status = $2
