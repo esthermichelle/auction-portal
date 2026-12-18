@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from 'react-router-dom';
 import { getErrorMessage } from "../api/client.js";
 import {
   ADMIN_DEMO_BANNER,
@@ -455,6 +456,12 @@ export function AdminDashboardPage() {
           ))}
         </div>
       </section>
+
+      <nav className="admin-workspace-links" aria-label="Admin workspace">
+        <Link className="admin-workspace-link" to="/admin/reference-data">Reference Data</Link>
+        <Link className="admin-workspace-link" to="/admin/audit-logs">Audit Logs</Link>
+        <span className="admin-workspace-note">Dedicated Admin Sessions Governance arrives in Phase 5.</span>
+      </nav>
 
       {banner && (
         <div

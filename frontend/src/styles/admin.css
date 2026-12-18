@@ -100,3 +100,61 @@
   font-size: 0.8rem;
   overflow-x: auto;
 }
+
+.admin-workspace-links,
+.admin-workspace-nav,
+.admin-reference-heading,
+.admin-reference-form,
+.admin-reference .admin-actions-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-workspace-links {
+  margin: 0 0 18px;
+}
+
+.admin-workspace-link {
+  display: inline-flex;
+  padding: 9px 14px;
+  border: 1px solid var(--border-strong, #c5d0de);
+  border-radius: 6px;
+  color: var(--nile-navy, #0f2744);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.admin-workspace-note {
+  color: var(--text-muted, #64748b);
+  font-size: 0.9rem;
+}
+
+.admin-reference-panel {
+  padding: 18px;
+  border: 1px solid var(--border, #dce1e6);
+  border-radius: 8px;
+  background: var(--surface-raised, #fff);
+}
+
+.admin-reference-heading {
+  justify-content: space-between;
+}
+
+.admin-reference-form {
+  align-items: end;
+  margin: 16px 0;
+}
+
+.admin-reference-form > .admin-field {
+  flex: 1 1 220px;
+}
+
+.admin-reference-form textarea {
+  min-height: 42px;
+}
+
+.admin-workspace-nav {
+  margin-bottom: 16px;
+}

@@ -1,4 +1,5 @@
-import { apiRequest } from './client.js';
+import { apiRequest, buildQueryString, normalizePagination } from './client.js';
+import { isDealerTaxCardExpired } from './bidder.js';
 export function isAdminMockMode() {
   return (
     Boolean(import.meta.env?.DEV) && import.meta.env.VITE_ADMIN_MOCK === 'true'
@@ -279,12 +280,21 @@ export async function updateBidderVerification(
   userId,
   { verificationStatus, reason },
 ) {
+  const normalizedStatus = verificationStatus === 'APPROVE' || verificationStatus === 'APPROVED'
+    ? 'VERIFIED'
+    : verificationStatus === 'REJECT' ? 'REJECTED' : verificationStatus;
+  if (!['VERIFIED', 'REJECTED'].includes(normalizedStatus)) {
+    throw new Error('Verification status must be VERIFIED or REJECTED.');
+  }
+  if (normalizedStatus === 'REJECTED' && !reason?.trim()) {
+    throw new Error('A rejection reason is required.');
+  }
   if (isAdminMockMode())
     return (await mock()).updateBidderVerification(userId, {
-      verificationStatus,
+      verificationStatus: normalizedStatus,
       reason,
     });
-  const body = { verificationStatus };
+  const body = { verificationStatus: normalizedStatus };
   if (reason?.trim()) body.reason = reason.trim();
   return normalizeAdminUser(
     await apiRequest(`/api/users/${encodeURIComponent(userId)}/verification`, {
@@ -328,4 +338,100 @@ export async function fetchAuditLogById(logId, { signal } = {}) {
     },
   );
   return normalizeAuditLog(response?.auditLog ?? response);
+}
+
+export const ALLOWED_ACCOUNT_STATUS_TRANSITIONS = Object.freeze({
+  ACTIVE: ['SUSPENDED', 'BANNED'],
+  SUSPENDED: ['ACTIVE', 'BANNED'],
+  BANNED: ['ACTIVE'],
+  DEFAULTED: ['ACTIVE'],
+});
+
+export function getAllowedStatusTargets(user) {
+  if (!user || user.userRole === 'ADMIN') return [];
+  return ALLOWED_ACCOUNT_STATUS_TRANSITIONS[user.accountStatus] ?? [];
+}
+
+export function getAllowedVerificationActions(user, nowMs = Date.now()) {
+  if (!user || user.userRole !== 'BIDDER') {
+    return { canApprove: false, canReject: false, blockedReason: '' };
+  }
+  const status = String(user.verificationStatus ?? '').toUpperCase();
+  const expiredDealer = isDealerTaxCardExpired(user, nowMs);
+  return {
+    canApprove: status === 'PENDING' && !expiredDealer,
+    canReject: status === 'PENDING' || status === 'VERIFIED',
+    blockedReason: status === 'PENDING' && expiredDealer
+      ? 'Cannot approve a Dealer whose tax card has expired.'
+      : '',
+  };
+}
+
+function normalizePage(response, page, limit) {
+  const data = Array.isArray(response?.data) ? response.data : [];
+  return {
+    data,
+    pagination: normalizePagination(response?.pagination, page, limit, data.length),
+  };
+}
+
+export async function fetchStorageSites({ page = 1, limit = 20, signal } = {}) {
+  return normalizePage(await apiRequest(`/api/storage-sites${buildQueryString({ page, limit })}`, { signal }), page, limit);
+}
+
+export async function fetchStorageSiteById(yardId, { signal } = {}) {
+  return apiRequest(`/api/storage-sites/${encodeURIComponent(yardId)}`, { signal });
+}
+
+export async function createStorageSite({ yardName, location }) {
+  return apiRequest('/api/storage-sites', { method: 'POST', body: { yardName, location } });
+}
+
+export async function updateStorageSite(yardId, payload) {
+  return apiRequest(`/api/storage-sites/${encodeURIComponent(yardId)}`, { method: 'PATCH', body: payload });
+}
+
+export async function deleteStorageSite(yardId) {
+  return apiRequest(`/api/storage-sites/${encodeURIComponent(yardId)}`, { method: 'DELETE' });
+}
+
+export async function fetchGovernmentBodies({ page = 1, limit = 20, signal } = {}) {
+  return normalizePage(await apiRequest(`/api/government-bodies${buildQueryString({ page, limit })}`, { signal }), page, limit);
+}
+
+export async function fetchGovernmentBodyById(bodyId, { signal } = {}) {
+  return apiRequest(`/api/government-bodies/${encodeURIComponent(bodyId)}`, { signal });
+}
+
+export async function createGovernmentBody({ bodyName, contactInformation = null }) {
+  return apiRequest('/api/government-bodies', {
+    method: 'POST',
+    body: { bodyName, contactInformation: contactInformation === '' ? null : contactInformation },
+  });
+}
+
+export async function updateGovernmentBody(bodyId, { bodyName, contactInformation }) {
+  return apiRequest(`/api/government-bodies/${encodeURIComponent(bodyId)}`, {
+    method: 'PATCH',
+    body: { bodyName, contactInformation: contactInformation === '' ? null : contactInformation },
+  });
+}
+
+export async function deleteGovernmentBody(bodyId) {
+  return apiRequest(`/api/government-bodies/${encodeURIComponent(bodyId)}`, { method: 'DELETE' });
+}
+
+export async function fetchAdminUsersPage(filters = {}, { signal } = {}) {
+  const { page = 1, limit = 20 } = filters;
+  const response = await apiRequest(`/api/users${buildQueryString({ page, limit, userRole: filters.userRole, accountStatus: filters.accountStatus, verificationStatus: filters.verificationStatus, bidderType: filters.bidderType, search: filters.search })}`, { signal });
+  const result = normalizePage(response, page, limit);
+  return { ...result, data: result.data.map(normalizeAdminUser).filter(Boolean) };
+}
+
+export async function createAdminUser(payload) {
+  return normalizeAdminUser(await apiRequest('/api/users/admins', { method: 'POST', body: payload }));
+}
+
+export async function createSellerUser(payload) {
+  return normalizeAdminUser(await apiRequest('/api/users/sellers', { method: 'POST', body: payload }));
 }
