@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 describe('realtime events', () => {
-  it('publishes an anonymized bid:placed with string ids', () => {
+  it('publishes an anonymized bid:placed with string ids, minimumNextBid, and ISO timestamp', () => {
     const seen = [];
     realtimeBus.on('event', (event) => seen.push(event));
 
@@ -20,7 +20,8 @@ describe('realtime events', () => {
       listingId: 9,
       bidId: 11,
       bidAmount: '10500.00',
-      bidTimestamp: '2026-12-17T10:00:00.000Z',
+      minimumNextBid: '11000.00',
+      bidTimestamp: new Date('2026-12-17T10:00:00.000Z'),
       bidderId: '42',
     });
 
@@ -31,12 +32,13 @@ describe('realtime events', () => {
         listingId: '9',
         bidId: '11',
         bidAmount: '10500.00',
+        minimumNextBid: '11000.00',
         bidTimestamp: '2026-12-17T10:00:00.000Z',
       },
     ]);
   });
 
-  it('publishes session:updated and omits endTime when it is not known', () => {
+  it('publishes session:updated with ISO endTime and omits endTime when undefined', () => {
     const seen = [];
     realtimeBus.on('event', (event) => seen.push(event));
 
@@ -44,7 +46,7 @@ describe('realtime events', () => {
     publishSessionUpdated({
       sessionId: '3',
       sessionStatus: 'SUSPENDED',
-      endTime: '2026-12-17T12:00:00.000Z',
+      endTime: new Date('2026-12-17T12:00:00.000Z'),
       sellerId: '5',
     });
 

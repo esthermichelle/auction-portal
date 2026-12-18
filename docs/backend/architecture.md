@@ -19,6 +19,7 @@ backend/
     ├── db/                   # pg Pool instance & withTransaction helper
     ├── errors/               # AppError class & Postgres/Zod error translators
     ├── middlewares/          # auth, RBAC guards, validateRequest(zodSchema), CSRF, rate limits, errorHandler
+    ├── realtime/             # Read-only WebSocket server (/ws, ws) & in-process post-commit event bus
     └── modules/
         └── <feature>/        # e.g., auth, users, lots, sessions, listings, bids, payments, audit
             ├── <feature>.routes.js
@@ -92,7 +93,17 @@ When a transaction acquires `SELECT ... FOR UPDATE` locks across multiple tables
   - Credentialed CORS with an explicit origin allowlist (never `*` with credentials, never `Origin: null`).
   - Per-session synchronizer CSRF token (`user_sessions.csrf_token`, returned in JSON and sent via `X-CSRF-Token` header) on authenticated state-changing routes; explicit `Origin` allowlist + `Content-Type: application/json` on unauthenticated `login` and `register`.
   - Security headers (`helmet` with `nosniff` and API-only CSP), `Cache-Control: no-store` on `/api/auth/*`, `Clear-Site-Data` on logout, and layered `express-rate-limit` on login, registration, password change, and live bidding endpoints.
-- **Live bidding transport (WebSockets / Socket.IO — `TBD`):** Because browsers send cookies on WebSocket handshakes without CORS preflights (Cross-Site WebSocket Hijacking), the handshake must authenticate via the session cookie against `user_sessions`, validate the `Origin` header against the explicit allowlist, and re-check `account_status`/`role` in the DB on connect.
+
+### Live Updates Transport (`/ws`, `ws`, `src/realtime/`)
+
+- **Read-only boundary:** `/ws` runs on the same HTTP server via `ws` (`noServer: true`) for live room broadcasts only. Bidding and admin session controls stay on REST (preserving Zod validation, CSRF, and rate limiting).
+- **Handshake security:** Validates path (`/ws`, else `404`), checks `Origin` against `CORS_ORIGINS` (`403` otherwise, preventing Cross-Site WebSocket Hijacking), and rejects upgrades once shutdown begins (`503`). Session cookie authentication is optional and read-only (does not touch `last_active_at`): no cookie -> anonymous viewer (`user: null`); malformed, tampered, or expired cookie -> `401`; `SUSPENDED` / `BANNED` -> `403`; `DEFAULTED` -> allowed read-only.
+- **Client protocol & limits:** `maxPayload: 1024` bytes; frames are serialized per socket through a bounded FIFO queue (max 32 pending frames, preventing subscription-cap races and Postgres pool starvation); max 10 active session subscriptions per socket. `sessionId` is validated with `idField` (exact Postgres `BIGINT` range) and must belong to a publicly visible session (`SCHEDULED`, `LIVE`, `SUSPENDED`, `CLOSED`, `CANCELLED` — drafts and pending sessions return `"Auction session not found"`).
+  - Client -> server: `{ "type": "subscribe" | "unsubscribe", "sessionId": "<id>" }`
+  - Server -> client replies: `{ "type": "welcome", "user": { "userId", "userRole" } | null }`, `{ "type": "subscribed", "sessionId" }`, `{ "type": "unsubscribed", "sessionId" }`, or `{ "type": "error", "message", "sessionId"? }`
+- **Post-commit server events & socket lifecycle:** Services emit through `realtimeBus` strictly *after* `withTransaction` commits (timestamps normalized to UTC ISO-8601 strings; a failing listener never fails a committed write). Per-socket writes isolate send errors and terminate stalled sockets exceeding 64 KB `bufferedAmount`; a 30s ping/pong heartbeat drops dead peers, and graceful shutdown closes open sockets with code `1001`.
+  - `bid:placed` *(anonymized — no `bidderId`)*: `{ "type": "bid:placed", "sessionId", "listingId", "bidId", "bidAmount", "minimumNextBid", "bidTimestamp" }` (`minimumNextBid` computed in SQL `NUMERIC(14, 2)`).
+  - `session:updated` *(on open, suspend, resume, extend, cancel, close)*: `{ "type": "session:updated", "sessionId", "sessionStatus", "endTime" }`.
 
 ---
 

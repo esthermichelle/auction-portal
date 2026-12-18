@@ -22,12 +22,17 @@ function publish(type, payload) {
   }
 }
 
+function toIsoTimestamp(value) {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
 // Anonymized on purpose: public bid history exposes no bidder identity.
 export function publishBidPlaced({
   sessionId,
   listingId,
   bidId,
   bidAmount,
+  minimumNextBid,
   bidTimestamp,
 }) {
   publish(REALTIME_EVENTS.BID_PLACED, {
@@ -35,7 +40,8 @@ export function publishBidPlaced({
     listingId: String(listingId),
     bidId: String(bidId),
     bidAmount,
-    bidTimestamp,
+    minimumNextBid,
+    bidTimestamp: toIsoTimestamp(bidTimestamp),
   });
 }
 
@@ -43,6 +49,6 @@ export function publishSessionUpdated({ sessionId, sessionStatus, endTime }) {
   publish(REALTIME_EVENTS.SESSION_UPDATED, {
     sessionId: String(sessionId),
     sessionStatus,
-    ...(endTime !== undefined ? { endTime } : {}),
+    ...(endTime !== undefined ? { endTime: toIsoTimestamp(endTime) } : {}),
   });
 }

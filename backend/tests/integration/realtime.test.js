@@ -7,12 +7,14 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest';
 import WebSocket from 'ws';
 
 import { createApp } from '../../src/app.js';
 import { env } from '../../src/config/env.js';
 import { pool } from '../../src/db/pool.js';
+import * as authRepository from '../../src/modules/auth/auth.repository.js';
 import { attachRealtime } from '../../src/realtime/realtime.server.js';
 import { placeBid } from '../../src/modules/bids/bids.service.js';
 import {
@@ -45,11 +47,11 @@ let realtime;
 let baseUrl;
 const clients = [];
 
-async function startServer() {
+async function startServer({ logger = quietLogger } = {}) {
   const httpServer = http.createServer(createApp());
   const attached = attachRealtime(httpServer, {
     config: env,
-    logger: quietLogger,
+    logger,
   });
   await new Promise((resolve) => {
     httpServer.listen(0, '127.0.0.1', resolve);
@@ -81,6 +83,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   for (const ws of clients.splice(0)) ws.terminate();
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -273,6 +276,132 @@ describe('subscriptions', () => {
     expect(
       await ws.request({ type: 'subscribe', sessionId: '-1' }),
     ).toMatchObject({ type: 'error' });
+    expect(
+      await ws.request({
+        type: 'subscribe',
+        sessionId: '9999999999999999999',
+      }),
+    ).toEqual({
+      type: 'error',
+      message: 'sessionId must be a positive integer string',
+    });
+    expect(
+      await ws.request({
+        type: 'subscribe',
+        sessionId: '9223372036854775808',
+      }),
+    ).toEqual({
+      type: 'error',
+      message: 'sessionId must be a positive integer string',
+    });
+    expect(
+      await ws.request({
+        type: 'subscribe',
+        sessionId: '9223372036854775807',
+      }),
+    ).toEqual({
+      type: 'error',
+      sessionId: '9223372036854775807',
+      message: 'Auction session not found',
+    });
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('closes sockets exceeding the 1 KB payload limit without crashing the server', async () => {
+    const logger = { log: vi.fn(), error: vi.fn() };
+    const own = await startServer({ logger });
+    try {
+      const { ws } = await connect({ url: own.url });
+      const closed = new Promise((resolve) => {
+        ws.once('close', (code) => resolve(code));
+      });
+
+      ws.send('x'.repeat(1025));
+
+      expect(await closed).toBe(1009);
+      expect(logger.error).toHaveBeenCalled();
+
+      // Server remains healthy for subsequent clients.
+      const { welcome } = await connect({ url: own.url });
+      expect(welcome).toEqual({ type: 'welcome', user: null });
+    } finally {
+      await stopServer(own);
+    }
+  });
+
+  it('enforces the 10-subscription cap when subscribe frames arrive in a single burst', async () => {
+    const ids = [];
+    for (let i = 0; i < 15; i += 1) {
+      ids.push(
+        String(
+          (
+            await createSession({
+              sessionStatus: 'SCHEDULED',
+              sessionType: 'SINGLE_VEHICLES',
+            })
+          ).sessionId,
+        ),
+      );
+    }
+    const { ws } = await connect();
+
+    for (const sessionId of ids) {
+      ws.send(JSON.stringify({ type: 'subscribe', sessionId }));
+    }
+
+    const replies = [];
+    for (let i = 0; i < ids.length; i += 1) {
+      replies.push(await ws.next());
+    }
+
+    expect(replies.filter((m) => m?.type === 'subscribed')).toHaveLength(10);
+    expect(
+      replies.filter(
+        (m) =>
+          m?.type === 'error' &&
+          m.message === 'At most 10 subscriptions per connection',
+      ),
+    ).toHaveLength(5);
+  });
+
+  it('processes subscribe followed immediately by unsubscribe in arrival order', async () => {
+    const auction = await liveAuctionWithBidder();
+    const sessionId = String(auction.sessionId);
+    const { ws } = await connect();
+
+    ws.send(JSON.stringify({ type: 'subscribe', sessionId }));
+    ws.send(JSON.stringify({ type: 'unsubscribe', sessionId }));
+
+    const first = await ws.next();
+    const second = await ws.next();
+    expect([first, second]).toEqual([
+      { type: 'subscribed', sessionId },
+      { type: 'unsubscribed', sessionId },
+    ]);
+
+    await insertBid(auction.bidder.userId, auction.listingId, '10000.00');
+    expect(await ws.next(300)).toBeNull();
+  });
+
+  it('rejects excess frames when a socket overflows its pending message queue', async () => {
+    const { ws } = await connect();
+
+    for (let i = 0; i < 50; i += 1) {
+      ws.send(
+        JSON.stringify({ type: 'subscribe', sessionId: String(900000 + i) }),
+      );
+    }
+
+    const replies = [];
+    for (let i = 0; i < 50; i += 1) {
+      replies.push(await ws.next());
+    }
+
+    expect(
+      replies.some(
+        (m) => m?.type === 'error' && m.message === 'Too many pending messages',
+      ),
+    ).toBe(true);
     expect(ws.readyState).toBe(WebSocket.OPEN);
   });
 
@@ -334,10 +463,95 @@ describe('live events', () => {
       listingId: String(auction.listingId),
       bidId: String(bid.bidId),
       bidAmount: '10000.00',
+      minimumNextBid: '10500.00',
       bidTimestamp: new Date(bid.bidTimestamp).toISOString(),
     });
     expect(event).not.toHaveProperty('bidderId');
     expect(await otherWatcher.next(300)).toBeNull();
+  });
+
+  it('computes minimumNextBid in SQL with exact decimal precision on bid:placed', async () => {
+    const auction = await createLiveAuction({
+      listing: { startingPrice: '10000.25', minBidIncrement: '0.75' },
+    });
+    const bidder = await createRegisteredBidder(auction.sessionId);
+    const { ws } = await connect();
+    await ws.request({
+      type: 'subscribe',
+      sessionId: String(auction.sessionId),
+    });
+
+    await insertBid(bidder.userId, auction.listingId, '10000.25');
+    expect(await ws.next()).toMatchObject({
+      type: 'bid:placed',
+      bidAmount: '10000.25',
+      minimumNextBid: '10001.00',
+    });
+
+    await insertBid(bidder.userId, auction.listingId, '10002');
+    expect(await ws.next()).toMatchObject({
+      type: 'bid:placed',
+      bidAmount: '10002.00',
+      minimumNextBid: '10002.75',
+    });
+  });
+
+  it('isolates a failing subscriber socket so other subscribers still receive broadcasts', async () => {
+    const auction = await liveAuctionWithBidder();
+    const sessionId = String(auction.sessionId);
+
+    const beforeFirst = new Set(realtime.wss.clients);
+    const { ws: failingClient } = await connect();
+    const failingServerWs = [...realtime.wss.clients].find(
+      (s) => !beforeFirst.has(s),
+    );
+    await failingClient.request({ type: 'subscribe', sessionId });
+
+    const { ws: healthyClient } = await connect();
+    await healthyClient.request({ type: 'subscribe', sessionId });
+
+    vi.spyOn(failingServerWs, 'send').mockImplementation(() => {
+      throw new Error('broken socket');
+    });
+
+    await insertBid(auction.bidder.userId, auction.listingId, '10000.00');
+
+    expect(await healthyClient.next()).toMatchObject({
+      type: 'bid:placed',
+      bidAmount: '10000.00',
+      minimumNextBid: '10500.00',
+    });
+  });
+
+  it('terminates a stalled subscriber whose bufferedAmount exceeds the backpressure cap', async () => {
+    const auction = await liveAuctionWithBidder();
+    const sessionId = String(auction.sessionId);
+
+    const beforeStalled = new Set(realtime.wss.clients);
+    const { ws: stalledClient } = await connect();
+    const stalledServerWs = [...realtime.wss.clients].find(
+      (s) => !beforeStalled.has(s),
+    );
+    await stalledClient.request({ type: 'subscribe', sessionId });
+
+    const { ws: healthyClient } = await connect();
+    await healthyClient.request({ type: 'subscribe', sessionId });
+
+    Object.defineProperty(stalledServerWs, 'bufferedAmount', {
+      value: 128 * 1024,
+      configurable: true,
+    });
+    const stalledClosed = new Promise((resolve) => {
+      stalledClient.once('close', (code) => resolve(code));
+    });
+
+    await insertBid(auction.bidder.userId, auction.listingId, '10000.00');
+
+    expect(await healthyClient.next()).toMatchObject({
+      type: 'bid:placed',
+      bidAmount: '10000.00',
+    });
+    expect(await stalledClosed).toBe(1006);
   });
 
   it('sends nothing for a rejected bid', async () => {
@@ -415,9 +629,12 @@ describe('live events', () => {
       sessionStatus: 'SCHEDULED',
       sessionType: 'SINGLE_VEHICLES',
     });
-    await pool.query(
+    const {
+      rows: [{ end_time: expectedEndTime }],
+    } = await pool.query(
       `UPDATE auction_session SET start_time = now() - INTERVAL '1 minute',
-         end_time = now() + INTERVAL '1 hour' WHERE session_id = $1`,
+         end_time = now() + INTERVAL '1 hour' WHERE session_id = $1
+       RETURNING end_time`,
       [sessionId],
     );
     const lot = await createLot({ lotStatus: 'LISTED' });
@@ -435,6 +652,7 @@ describe('live events', () => {
       type: 'session:updated',
       sessionId: String(sessionId),
       sessionStatus: 'LIVE',
+      endTime: expectedEndTime.toISOString(),
     });
   });
 });
@@ -450,5 +668,45 @@ describe('shutdown', () => {
     await stopServer(own);
 
     expect(await closed).toBe(1001);
+  });
+
+  it('rejects an in-flight handshake with 503 if close() runs while resolving auth', async () => {
+    const own = await startServer();
+    const bidder = await createBidder();
+    const auth = await createAuth(bidder.userId);
+
+    const realFindSessionWithUser = authRepository.findSessionWithUser;
+    let notifyStarted;
+    let releaseLookup;
+    const lookupStarted = new Promise((resolve) => {
+      notifyStarted = resolve;
+    });
+    const lookupGate = new Promise((resolve) => {
+      releaseLookup = resolve;
+    });
+
+    vi.spyOn(authRepository, 'findSessionWithUser').mockImplementation(
+      async (...args) => {
+        const result = await realFindSessionWithUser(...args);
+        notifyStarted();
+        await lookupGate;
+        return result;
+      },
+    );
+
+    try {
+      const pendingConnect = connect({ url: own.url, cookie: auth.cookie });
+      await lookupStarted;
+      await own.attached.close();
+      releaseLookup();
+
+      await expect(pendingConnect).rejects.toMatchObject({ statusCode: 503 });
+      expect(own.attached.wss.clients.size).toBe(0);
+    } finally {
+      releaseLookup?.();
+      await new Promise((resolve) => {
+        own.httpServer.close(resolve);
+      });
+    }
   });
 });

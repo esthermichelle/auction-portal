@@ -36,6 +36,7 @@ export async function placeBid(bidderId, listingId, data) {
   const { bidAmount, confirmSelfOutbid } = parsed.data;
 
   let sessionId;
+  let minimumNextBid;
   try {
     const bid = await withTransaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -77,10 +78,11 @@ export async function placeBid(bidderId, listingId, data) {
       const bid = await repository.insertBid({ listingId, bidderId, bidAmount }, client);
       if (!bid) throw new AppError(409, 'Auction is not accepting bids');
       sessionId = context.sessionId;
+      minimumNextBid = price.minimumNextBidAfterBid;
       return bid;
     });
     // After COMMIT only; publishing never throws.
-    publishBidPlaced({ sessionId, ...bid });
+    publishBidPlaced({ sessionId, minimumNextBid, ...bid });
     return bid;
   } catch (error) {
     throw mapBidError(error);
