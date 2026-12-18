@@ -158,3 +158,31 @@
 .admin-workspace-nav {
   margin-bottom: 16px;
 }
+
+.admin-user-toolbar,
+.admin-user-filters,
+.admin-staff-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 14px;
+}
+
+.admin-user-filters .admin-field,
+.admin-staff-form .admin-field {
+  flex: 1 1 180px;
+}
+
+.admin-user-detail {
+  width: min(760px, 90vw);
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.admin-user-detail section {
+  margin-block: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #dce1e6);
+}

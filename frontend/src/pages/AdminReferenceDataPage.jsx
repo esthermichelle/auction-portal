@@ -157,14 +157,14 @@ export function AdminReferenceDataPage() {
           <table>
             <thead><tr><th>{isSites ? 'Yard name' : 'Government body'}</th><th>{isSites ? 'Location' : 'Contact information'}</th><th>Actions</th></tr></thead>
             <tbody>
-              {records.map((record) => (
-                <tr key={isSites ? record.yardId : record.bodyId}>
+              {records.map((record, index) => (
+                <tr key={`${section}-${isSites ? record.yardId : record.bodyId ?? record.id ?? index}`}>
                   <td>{isSites ? record.yardName : record.bodyName}</td>
                   <td>{isSites ? record.location : record.contactInformation ?? '—'}</td>
                   <td><div className="admin-actions-cell"><button type="button" className="btn btn--outline btn--sm" onClick={() => editRecord(record)}>Edit</button><button type="button" className="btn btn--danger btn--sm" onClick={() => { setError(''); setDeleteTarget(record); }}>Delete</button></div></td>
                 </tr>
               ))}
-              {!loading && records.length === 0 ? <tr><td colSpan="3">No records on this page.</td></tr> : null}
+              {!loading && records.length === 0 ? <tr key="empty"><td colSpan="3">No records on this page.</td></tr> : null}
             </tbody>
           </table>
         </div>

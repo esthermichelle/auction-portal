@@ -15,6 +15,7 @@ import { SessionDetailPage } from './pages/SessionDetailPage.jsx';
 import { ListingDetailPage } from './pages/ListingDetailPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
 import { AdminReferenceDataPage } from './pages/AdminReferenceDataPage.jsx';
+import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
 
 function AdminDashboard() {
   return (
@@ -64,6 +65,14 @@ function AdminReferenceData() {
   );
 }
 
+function AdminUsers() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout><AdminUsersPage /></Layout>
+    </ProtectedRoute>
+  );
+}
+
 function Account() {
   return (
     <ProtectedRoute allowedRoles={['ADMIN', 'SELLER', 'BIDDER']}>
@@ -86,6 +95,7 @@ export function App() {
       <Route path="/listings/:listingId" element={<Layout><ListingDetailPage /></Layout>} />
       <Route path="/account" element={<Account />} />
       <Route path="/admin/reference-data" element={<AdminReferenceData />} />
+      <Route path="/admin/users" element={<AdminUsers />} />
       <Route path="/bidder" element={<BidderDashboard />} />
       <Route path="/seller" element={<SellerDashboard />} />
       <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />

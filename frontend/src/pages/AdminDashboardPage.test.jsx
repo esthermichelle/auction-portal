@@ -25,6 +25,11 @@ afterEach(() => {
 });
 
 describe("AdminDashboardPage", () => {
+  it('links to users governance and reference data workspaces', async () => {
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Users' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Reference Data' }).getAttribute('href')).toBe('/admin/reference-data');
+  });
   it("requires confirmation before closing a live auction session", async () => {
     render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
     const closeButtons = await screen.findAllByRole("button", {

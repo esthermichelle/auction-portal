@@ -10,6 +10,7 @@ function navLinksForRole(role) {
     case 'ADMIN':
       return [
         { to: '/admin', label: 'Dashboard', end: true },
+        { to: '/admin/users', label: 'Users', end: true },
         { to: '/admin/reference-data', label: 'Reference Data', end: true },
         { to: '/admin/audit-logs', label: 'Audit Logs', end: true },
       ];
