@@ -40,32 +40,51 @@ export function Layout({ children }) {
     }
   }
 
-  const links = navLinksForRole(user?.userRole);
+  const links = user
+    ? [
+        ...navLinksForRole(user.userRole),
+        { to: '/account', label: 'Account', end: true },
+      ]
+    : [];
 
   return (
     <div className="app-shell">
       <EgyptFlagStripe />
       <header className="site-header">
         <PortalBrand compact />
-        {user ? <span className="app-user">
-          {user?.email ? <span>{user.email} · </span> : null}
-          <span>{user?.userRole ?? ''}</span>
-          <button
-            type="button"
-            onClick={() => setConfirmingLogout(true)}
-            disabled={loggingOut}
-          >
-            Log out
-          </button>
-        </span> : <nav className="app-user" aria-label="Account"><NavLink to="/login">Log in</NavLink><NavLink to="/register">Register</NavLink></nav>}
+        {user ? (
+          <span className="app-user">
+            {user.email ? <span>{user.email} · </span> : null}
+            <span>{user.userRole ?? ''}</span>
+            <button
+              type="button"
+              onClick={() => setConfirmingLogout(true)}
+              disabled={loggingOut}
+            >
+              Log out
+            </button>
+          </span>
+        ) : (
+          <nav className="app-user" aria-label="Account">
+            <NavLink to="/login">Log in</NavLink>
+            <NavLink to="/register">Register</NavLink>
+          </nav>
+        )}
       </header>
       <nav className="app-nav" aria-label="Primary">
-        <NavLink to="/auctions" className="app-nav-link">Browse Auctions</NavLink>
-          {links.map((link) => (
-            <NavLink key={link.to} to={link.to} end={link.end} className="app-nav-link">
-              {link.label}
-            </NavLink>
-          ))}
+        <NavLink to="/auctions" className="app-nav-link">
+          Browse Auctions
+        </NavLink>
+        {links.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            end={link.end}
+            className="app-nav-link"
+          >
+            {link.label}
+          </NavLink>
+        ))}
       </nav>
       <main className="app-main">
         <StatusBanners />

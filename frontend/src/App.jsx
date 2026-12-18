@@ -13,6 +13,7 @@ import { UnauthorizedPage } from './pages/UnauthorizedPage.jsx';
 import { PublicAuctionsPage } from './pages/PublicAuctionsPage.jsx';
 import { SessionDetailPage } from './pages/SessionDetailPage.jsx';
 import { ListingDetailPage } from './pages/ListingDetailPage.jsx';
+import { AccountPage } from './pages/AccountPage.jsx';
 
 function AdminDashboard() {
   return (
@@ -54,6 +55,16 @@ function AdminAuditLogs() {
   );
 }
 
+function Account() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN', 'SELLER', 'BIDDER']}>
+      <Layout>
+        <AccountPage />
+      </Layout>
+    </ProtectedRoute>
+  );
+}
+
 export function App() {
   return (
     <Routes>
@@ -64,6 +75,7 @@ export function App() {
       <Route path="/auctions" element={<Layout><PublicAuctionsPage /></Layout>} />
       <Route path="/auctions/:sessionId" element={<Layout><SessionDetailPage /></Layout>} />
       <Route path="/listings/:listingId" element={<Layout><ListingDetailPage /></Layout>} />
+      <Route path="/account" element={<Account />} />
       <Route path="/bidder" element={<BidderDashboard />} />
       <Route path="/seller" element={<SellerDashboard />} />
       <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />

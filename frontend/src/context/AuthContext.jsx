@@ -13,6 +13,7 @@ import {
   getErrorMessage,
   setCsrfToken,
 } from '../api/client.js';
+import { fetchMyProfile } from '../api/account.js';
 
 export const AuthContext = createContext(null);
 
@@ -70,12 +71,105 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionError, setSessionError] = useState('');
+  const [extendedProfile, setExtendedProfile] = useState({
+    userId: null,
+    data: null,
+    loading: false,
+    error: '',
+  });
   const mountedRef = useRef(true);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const profileCacheRef = useRef(new Map());
+  const profileRequestsRef = useRef(new Map());
+  const profileRequestIdRef = useRef(0);
+  const profileControllerRef = useRef(null);
+  const profileControllerUserIdRef = useRef(null);
+  const previousProfileUserIdRef = useRef(user?.userId ?? null);
   // Bumped whenever a newer session operation starts (login, register,
   // logout, unauthorized event, unmount). Async results captured under an
   // older version must not touch state — e.g. a slow /api/auth/me 401 must
   // never clear a session that a later login just established.
   const sessionVersionRef = useRef(0);
+
+  const clearProfileCache = useCallback(() => {
+    profileRequestIdRef.current += 1;
+    profileControllerRef.current?.abort();
+    profileControllerRef.current = null;
+    profileControllerUserIdRef.current = null;
+    profileCacheRef.current.clear();
+    profileRequestsRef.current.clear();
+    setExtendedProfile({ userId: null, data: null, loading: false, error: '' });
+  }, []);
+
+  const loadProfile = useCallback(async (targetUserId, force = false) => {
+    if (!targetUserId || String(userRef.current?.userId) !== String(targetUserId)) {
+      return null;
+    }
+
+    const cacheKey = String(targetUserId);
+    const cached = profileCacheRef.current.get(cacheKey);
+    if (cached && !force) {
+      setExtendedProfile({ userId: targetUserId, data: cached, loading: false, error: '' });
+      return cached;
+    }
+    const pending = profileRequestsRef.current.get(cacheKey);
+    if (pending && !force) return pending;
+
+    profileControllerRef.current?.abort();
+    const controller = new AbortController();
+    profileControllerRef.current = controller;
+    profileControllerUserIdRef.current = targetUserId;
+    const requestId = ++profileRequestIdRef.current;
+    setExtendedProfile((previous) => ({
+      userId: targetUserId,
+      data: previous.userId === targetUserId ? previous.data : cached ?? null,
+      loading: true,
+      error: '',
+    }));
+
+    const request = (async () => {
+      try {
+        const profile = await fetchMyProfile({ signal: controller.signal });
+        const isCurrent = mountedRef.current &&
+          profileRequestIdRef.current === requestId &&
+          String(userRef.current?.userId) === String(targetUserId) &&
+          String(profile?.userId) === String(targetUserId);
+        if (!isCurrent) return null;
+        profileCacheRef.current.set(cacheKey, profile);
+        setExtendedProfile({ userId: targetUserId, data: profile, loading: false, error: '' });
+        return profile;
+      } catch (caughtError) {
+        const isCurrent = mountedRef.current &&
+          profileRequestIdRef.current === requestId &&
+          String(userRef.current?.userId) === String(targetUserId);
+        if (!isCurrent || caughtError?.name === 'AbortError') return null;
+        setExtendedProfile((previous) => ({
+          userId: targetUserId,
+          data: previous.userId === targetUserId ? previous.data : null,
+          loading: false,
+          error: getErrorMessage(caughtError, 'Could not load account profile.'),
+        }));
+        return null;
+      } finally {
+        if (profileRequestsRef.current.get(cacheKey) === request) {
+          profileRequestsRef.current.delete(cacheKey);
+        }
+        if (profileControllerRef.current === controller) {
+          profileControllerRef.current = null;
+          profileControllerUserIdRef.current = null;
+        }
+      }
+    })();
+
+    profileRequestsRef.current.set(cacheKey, request);
+    return request;
+  }, []);
+
+  const ensureProfile = useCallback(() =>
+    loadProfile(userRef.current?.userId, false), [loadProfile]);
+  const refreshProfile = useCallback(() =>
+    loadProfile(userRef.current?.userId, true), [loadProfile]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -85,10 +179,47 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  useEffect(() => {
+    const userId = user?.userId;
+    if (String(previousProfileUserIdRef.current ?? '') !== String(userId ?? '')) {
+      const activeRequestBelongsToCurrentUser =
+        profileControllerUserIdRef.current != null &&
+        String(profileControllerUserIdRef.current) === String(userId ?? '');
+      if (previousProfileUserIdRef.current !== null && !activeRequestBelongsToCurrentUser) {
+        profileRequestIdRef.current += 1;
+        profileControllerRef.current?.abort();
+        profileControllerRef.current = null;
+        profileControllerUserIdRef.current = null;
+        profileRequestsRef.current.clear();
+      }
+      previousProfileUserIdRef.current = userId ?? null;
+    }
+    if (!userId) {
+      setExtendedProfile({ userId: null, data: null, loading: false, error: '' });
+      return;
+    }
+    setExtendedProfile({
+      userId,
+      data: profileCacheRef.current.get(String(userId)) ?? null,
+      loading: false,
+      error: '',
+    });
+  }, [user?.userId]);
+
+  useEffect(() => {
+    if (
+      user?.accountStatus === 'DEFAULTED' ||
+      (user?.userRole === 'BIDDER' && user?.verificationStatus === 'REJECTED')
+    ) {
+      void ensureProfile();
+    }
+  }, [ensureProfile, user?.accountStatus, user?.userId, user?.userRole, user?.verificationStatus]);
+
   const clearSession = useCallback(() => {
     setCsrfToken(null);
     setUser(null);
-  }, []);
+    clearProfileCache();
+  }, [clearProfileCache]);
 
   const applySession = useCallback((body) => {
     if (body && typeof body === 'object') {
@@ -210,6 +341,13 @@ export function AuthProvider({ children }) {
     }
   }, [clearSession]);
 
+  const clearLocalSession = useCallback(() => {
+    sessionVersionRef.current += 1;
+    clearSession();
+    setSessionError('');
+    if (mountedRef.current) setIsLoading(false);
+  }, [clearSession]);
+
   const isDefaulted = user?.accountStatus === 'DEFAULTED';
   const dealerTaxExpired = isDealerTaxCardExpired(user);
 
@@ -226,9 +364,13 @@ export function AuthProvider({ children }) {
       // via isDealerTaxExpired and must not disable unrelated mutations.
       isReadOnly: isDefaulted,
       sessionError,
+      extendedProfile,
+      ensureProfile,
+      refreshProfile,
       login,
       register,
       logout,
+      clearLocalSession,
       refreshSession,
     }),
     [
@@ -237,9 +379,13 @@ export function AuthProvider({ children }) {
       isDefaulted,
       dealerTaxExpired,
       sessionError,
+      extendedProfile,
+      ensureProfile,
+      refreshProfile,
       login,
       register,
       logout,
+      clearLocalSession,
       refreshSession,
     ],
   );
