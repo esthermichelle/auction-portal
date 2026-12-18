@@ -1,4 +1,5 @@
 import { formatDate, formatMoney } from '../../utils/format.js';
+import { PaginationControls } from './PaginationControls.jsx';
 
 const STATUS_LABELS = {
   HELD: 'Held',
@@ -12,14 +13,14 @@ function statusLabel(status) {
 }
 
 function statusBadgeClass(status) {
-  if (status === 'ELIGIBLE') return 'badge badge--deposit-applied';
+  if (status === 'ELIGIBLE') return 'badge badge--deposit-eligible';
   if (status === 'HELD') return 'badge badge--deposit-held';
   if (status === 'FORFEITED') return 'badge badge--deposit-forfeited';
   if (status === 'REFUNDED') return 'badge badge--deposit-refunded';
   return 'badge badge--neutral';
 }
 
-export function DepositsTab({ deposits, loading, error }) {
+export function DepositsTab({ deposits, loading, error, pagination, onPageChange }) {
   if (loading) {
     return <div className="empty-card bidder-loading">Loading deposits…</div>;
   }
@@ -35,6 +36,7 @@ export function DepositsTab({ deposits, loading, error }) {
   }
   return (
     <div>
+      <p>Deposits are security holds: HELD, ELIGIBLE, REFUNDED, or FORFEITED.</p>
       <div className="deposit-summary-row">
         <div className="deposit-stat">
           <span>Held deposits</span>
@@ -53,6 +55,7 @@ export function DepositsTab({ deposits, loading, error }) {
           <strong>{deposits.filter((d) => d.status === 'FORFEITED').length}</strong>
         </div>
       </div>
+      <PaginationControls pagination={pagination} onPageChange={onPageChange} label="Deposits" />
       <div className="table-wrap">
         <table className="data-table">
           <thead>

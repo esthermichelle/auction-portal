@@ -9,6 +9,7 @@ export function RegistrationModal({
   submitting,
   error,
   onConfirm,
+  readOnly = false,
 }) {
   if (!open || !session) return null;
 
@@ -84,7 +85,7 @@ export function RegistrationModal({
         <button
           type="button"
           className="btn btn--primary"
-          disabled={!evaluation?.eligible || submitting}
+          disabled={readOnly || !evaluation?.eligible || submitting}
           onClick={onConfirm}
         >
           {submitting ? 'Registering…' : 'Confirm Registration'}

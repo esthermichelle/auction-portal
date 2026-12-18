@@ -1,31 +1,21 @@
-import { useState } from 'react';
 import { ModalFrame } from './ModalFrame.jsx';
 import { formatMoney } from '../../utils/format.js';
-import { isMockMode } from '../../api/bidder.js';
-
-const PAYMENT_METHOD_LABELS = {
-  BANK_TRANSFER: 'Bank transfer',
-  CARD: 'Card',
-};
-const PAY_CHANNELS = Object.keys(PAYMENT_METHOD_LABELS);
 
 export function PayModal({
   open,
   onClose,
   win,
+  installment,
   onSubmit,
   submitting,
   error,
 }) {
-  const [channel, setChannel] = useState(PAY_CHANNELS[0]);
-  const [reference, setReference] = useState('');
-
   if (!open || !win) return null;
 
   function handleSubmit(event) {
     event.preventDefault();
     if (typeof onSubmit === 'function') {
-      onSubmit({ channel, reference: reference.trim() || null });
+      onSubmit();
     }
   }
 
@@ -36,7 +26,7 @@ export function PayModal({
       dismissible={!submitting}
       labelledBy="pay-modal-title"
     >
-      <h2 id="pay-modal-title">Pay for win</h2>
+      <h2 id="pay-modal-title">Pay installment</h2>
       <dl className="detail-grid">
         <div>
           <dt>Winning amount</dt>
@@ -44,34 +34,12 @@ export function PayModal({
         </div>
         <div>
           <dt>Balance due</dt>
-          <dd>{formatMoney(win.balanceDue)}</dd>
+          <dd>{formatMoney(installment?.amount)}</dd>
         </div>
+        <div><dt>Installment</dt><dd>{installment?.paymentType === 'DOWN_PAYMENT' ? '30% Down Payment' : '70% Final Balance'}</dd></div>
       </dl>
+      <p className="alert alert--info" role="note">Simulated payment (ledger only — no real bank/card transfer).</p>
       <form onSubmit={handleSubmit}>
-        <label>
-          Payment channel
-          <select
-            value={channel}
-            disabled={submitting}
-            onChange={(event) => setChannel(event.target.value)}
-          >
-            {PAY_CHANNELS.map((option) => (
-              <option key={option} value={option}>
-                {PAYMENT_METHOD_LABELS[option] ?? option}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Reference (optional)
-          <input
-            type="text"
-            value={reference}
-            disabled={submitting}
-            onChange={(event) => setReference(event.target.value)}
-            placeholder={isMockMode() ? 'Simulated reference' : 'Payment reference'}
-          />
-        </label>
         {error ? (
           <p className="alert alert--error" role="alert">
             {error}

@@ -4,16 +4,22 @@ import { getErrorMessage } from '../api/client.js';
 import {
   DEMO_MODE_BANNER,
   evaluateBidderEligibility,
+  canSettleInstallment,
   fetchAuctionSessions,
+  fetchSessionParticipation,
+  fetchPaymentDetail,
   fetchMyDeposits,
   fetchMyReleasePasses,
+  fetchListingReleasePass,
   fetchMyWins,
   isMockMode,
   isSelfOutbidConfirmationError,
-  payForWin,
+  payInstallment,
+  normalizeParticipation,
   placeBid,
   registerForSession,
   resolveEligibilityUser,
+  sessionsMatchFilters,
 } from '../api/bidder.js';
 import { BrowseAuctions } from '../components/bidder/BrowseAuctions.jsx';
 import { RegistrationModal } from '../components/bidder/RegistrationModal.jsx';
@@ -22,6 +28,7 @@ import { PayModal } from '../components/bidder/PayModal.jsx';
 import { WinsPaymentsTab } from '../components/bidder/WinsPaymentsTab.jsx';
 import { ReleasePassesTab } from '../components/bidder/ReleasePassesTab.jsx';
 import { DepositsTab } from '../components/bidder/DepositsTab.jsx';
+import { ModalFrame } from '../components/bidder/ModalFrame.jsx';
 import { formatMoney } from '../utils/format.js';
 
 const TABS = [
@@ -34,12 +41,11 @@ const TABS = [
 export function BidderDashboardPage() {
   const { user } = useAuth();
 
-  // Browse state (search is debounced to avoid request spam).
+  // Search is filtered locally against the current server page.
   const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // Data state.
+  // Each dashboard dataset is paginated and loads independently on mount.
   const [sessions, setSessions] = useState([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsError, setSessionsError] = useState('');
@@ -49,34 +55,24 @@ export function BidderDashboardPage() {
   const [passes, setPasses] = useState([]);
   const [passesLoading, setPassesLoading] = useState(true);
   const [passesError, setPassesError] = useState('');
+  const [passDetails, setPassDetails] = useState({});
+  const [passDetailLoading, setPassDetailLoading] = useState({});
+  const [passDetailErrors, setPassDetailErrors] = useState({});
   const [deposits, setDeposits] = useState([]);
   const [depositsLoading, setDepositsLoading] = useState(true);
   const [depositsError, setDepositsError] = useState('');
+  const [sessionPagination, setSessionPagination] = useState(null);
+  const [winsPagination, setWinsPagination] = useState(null);
+  const [passesPagination, setPassesPagination] = useState(null);
+  const [depositsPagination, setDepositsPagination] = useState(null);
+  const [pages, setPages] = useState({ sessions: 1, wins: 1, passes: 1, deposits: 1 });
 
   // Tab and modal state.
   const [activeTab, setActiveTab] = useState('browse');
 
-  // In live mode only fetch a secondary tab's data after it has been visited;
-  // the backend does not implement those endpoints yet.
-  const mockMode = isMockMode();
-  const [visitedTabs, setVisitedTabs] = useState(() => new Set(['browse']));
-
-  useEffect(() => {
-    setVisitedTabs(new Set(['browse']));
-  }, [user?.userId]);
-
-  useEffect(() => {
-    setVisitedTabs((prev) => {
-      if (prev.has(activeTab)) return prev;
-      const next = new Set(prev);
-      next.add(activeTab);
-      return next;
-    });
-  }, [activeTab]);
-
-  const loadWins = mockMode || visitedTabs.has('wins');
-  const loadPasses = mockMode || visitedTabs.has('passes');
-  const loadDeposits = mockMode || visitedTabs.has('deposits');
+  const loadWins = true;
+  const loadPasses = true;
+  const loadDeposits = true;
 
   const [registrationSessionId, setRegistrationSessionId] = useState(null);
   const [registrationSubmitting, setRegistrationSubmitting] = useState(false);
@@ -88,6 +84,9 @@ export function BidderDashboardPage() {
   const [payRequest, setPayRequest] = useState(null);
   const [paySubmitting, setPaySubmitting] = useState(false);
   const [payError, setPayError] = useState('');
+  const [receipt, setReceipt] = useState(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState('');
 
   // Bumped after any mutation so every section reloads through its own
   // cancellation-safe effect instead of an imperative reloadAll().
@@ -96,20 +95,31 @@ export function BidderDashboardPage() {
     setRefreshTick((tick) => tick + 1);
   }, []);
 
-  // Debounce the search input before it reaches the API adapter.
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(searchInput), 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  // Load sessions whenever the (debounced) search or status filter changes.
+  // Fetch a server page; search and status filters are applied to this page.
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setSessionsLoading(true);
-    fetchAuctionSessions({ search, status: statusFilter })
-      .then((data) => {
+    fetchAuctionSessions({ page: pages.sessions, limit: 20, signal: controller.signal })
+      .then(async (result) => {
+        const sessionsWithParticipation = await Promise.all(result.data.map(async (session) => {
+          try {
+            const rawParticipation = await fetchSessionParticipation(session.sessionId, { signal: controller.signal });
+            const participation = normalizeParticipation(rawParticipation);
+            if (!participation) return session;
+            return {
+              ...session,
+              registered: true,
+              depositStatus: participation.refundStatus,
+              depositPaymentStatus: participation.paymentStatus ?? (isMockMode() ? 'PAID' : null),
+            };
+          } catch {
+            return session;
+          }
+        }));
         if (cancelled) return;
-        setSessions(data);
+        setSessions(sessionsWithParticipation);
+        setSessionPagination(result.pagination);
         setSessionsError('');
       })
       .catch((err) => {
@@ -124,8 +134,9 @@ export function BidderDashboardPage() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [search, statusFilter, user?.userId, refreshTick]);
+  }, [pages.sessions, user?.userId, refreshTick]);
 
   // Load wins, release passes and deposits independently so a missing
   // backend endpoint only affects its own section. Each effect is keyed
@@ -136,11 +147,13 @@ export function BidderDashboardPage() {
       return undefined;
     }
     let cancelled = false;
+    const controller = new AbortController();
     setWinsLoading(true);
-    fetchMyWins()
-      .then((data) => {
+    fetchMyWins({ page: pages.wins, limit: 20, signal: controller.signal })
+      .then((result) => {
         if (!cancelled) {
-          setWins(data);
+          setWins(result.data);
+          setWinsPagination(result.pagination);
           setWinsError('');
         }
       })
@@ -157,8 +170,9 @@ export function BidderDashboardPage() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [user?.userId, refreshTick, loadWins]);
+  }, [user?.userId, refreshTick, loadWins, pages.wins]);
 
   useEffect(() => {
     if (!loadPasses) {
@@ -166,11 +180,13 @@ export function BidderDashboardPage() {
       return undefined;
     }
     let cancelled = false;
+    const controller = new AbortController();
     setPassesLoading(true);
-    fetchMyReleasePasses()
-      .then((data) => {
+    fetchMyReleasePasses({ page: pages.passes, limit: 20, signal: controller.signal })
+      .then((result) => {
         if (!cancelled) {
-          setPasses(data);
+          setPasses(result.data);
+          setPassesPagination(result.pagination);
           setPassesError('');
         }
       })
@@ -187,8 +203,9 @@ export function BidderDashboardPage() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [user?.userId, refreshTick, loadPasses]);
+  }, [user?.userId, refreshTick, loadPasses, pages.passes]);
 
   useEffect(() => {
     if (!loadDeposits) {
@@ -196,11 +213,13 @@ export function BidderDashboardPage() {
       return undefined;
     }
     let cancelled = false;
+    const controller = new AbortController();
     setDepositsLoading(true);
-    fetchMyDeposits()
-      .then((data) => {
+    fetchMyDeposits({ page: pages.deposits, limit: 20, signal: controller.signal })
+      .then((result) => {
         if (!cancelled) {
-          setDeposits(data);
+          setDeposits(result.data);
+          setDepositsPagination(result.pagination);
           setDepositsError('');
         }
       })
@@ -217,8 +236,9 @@ export function BidderDashboardPage() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [user?.userId, refreshTick, loadDeposits]);
+  }, [user?.userId, refreshTick, loadDeposits, pages.deposits]);
 
   // Eligibility: user-level (no session) plus per-session evaluations.
   const userEvaluation = useMemo(
@@ -238,6 +258,10 @@ export function BidderDashboardPage() {
   }, [sessions, user]);
 
   const userEligible = Boolean(userEvaluation.eligible);
+  const filteredSessions = useMemo(
+    () => sessionsMatchFilters(sessions, { search: searchInput, status: statusFilter }),
+    [sessions, searchInput, statusFilter],
+  );
 
   // Derived KPIs.
   const heldDeposits = deposits.filter((deposit) => deposit.status === 'HELD');
@@ -273,7 +297,8 @@ export function BidderDashboardPage() {
   }, [bidRequest, sessions]);
 
   const payTarget = payRequest
-    ? wins.find((win) => win.winId === payRequest.winId) || null
+    ? wins.flatMap((win) => (win.installments || []).map((installment) => ({ win, installment })))
+        .find(({ installment }) => installment.paymentId === payRequest.paymentId) || null
     : null;
 
   // --- Actions -----------------------------------------------------------
@@ -337,7 +362,7 @@ export function BidderDashboardPage() {
           err.message || 'Confirm before raising your own highest bid.',
         );
       } else {
-        setBidError(err.message || 'Unable to place bid.');
+        setBidError(getErrorMessage(err, 'Unable to place bid.'));
       }
     } finally {
       setBidSubmitting(false);
@@ -345,17 +370,48 @@ export function BidderDashboardPage() {
   }
 
   async function handlePaySubmit(details) {
-    if (!payTarget || !user) return;
+    if (!payTarget || !user || !canSettleInstallment(user, payTarget.installment)) return;
     setPaySubmitting(true);
     setPayError('');
     try {
-      await payForWin(payTarget.winId, details);
+      await payInstallment(payTarget.installment.paymentId);
       setPayRequest(null);
+      setPayError('Simulated payment recorded in the ledger. No real bank/card transfer occurred.');
       triggerRefresh();
     } catch (err) {
       setPayError(getErrorMessage(err, 'Payment failed.'));
     } finally {
       setPaySubmitting(false);
+    }
+  }
+
+  async function handleReceiptRequest(paymentId) {
+    setReceiptLoading(true);
+    setReceiptError('');
+    setReceipt(null);
+    try {
+      const detail = await fetchPaymentDetail(paymentId);
+      setReceipt(detail);
+    } catch (error) {
+      setReceiptError(getErrorMessage(error, 'Could not load payment receipt.'));
+    } finally {
+      setReceiptLoading(false);
+    }
+  }
+
+  async function handlePassDetailRequest(listingId) {
+    setPassDetailLoading((current) => ({ ...current, [listingId]: true }));
+    setPassDetailErrors((current) => ({ ...current, [listingId]: '' }));
+    try {
+      const detail = await fetchListingReleasePass(listingId);
+      setPassDetails((current) => ({ ...current, [listingId]: detail }));
+    } catch (error) {
+      setPassDetailErrors((current) => ({
+        ...current,
+        [listingId]: getErrorMessage(error, 'Could not load release pass details.'),
+      }));
+    } finally {
+      setPassDetailLoading((current) => ({ ...current, [listingId]: false }));
     }
   }
 
@@ -514,13 +570,15 @@ export function BidderDashboardPage() {
       >
         {activeTab === 'browse' ? (
           <BrowseAuctions
-            sessions={sessions}
+            sessions={filteredSessions}
             loading={sessionsLoading}
             error={sessionsError}
             search={searchInput}
             statusFilter={statusFilter}
             onSearchChange={setSearchInput}
             onStatusChange={setStatusFilter}
+            pagination={sessionPagination}
+            onPageChange={(page) => setPages((current) => ({ ...current, sessions: page }))}
             eligibilityBySession={eligibilityBySession}
             userEligible={userEligible}
             onRegisterRequest={(sessionId) => {
@@ -540,19 +598,30 @@ export function BidderDashboardPage() {
             wins={wins}
             loading={winsLoading}
             error={winsError}
-            onPayRequest={(winId) => {
-              setPayError('');
-              setPayRequest({ winId });
-            }}
+            onInstallmentPayRequest={(paymentId) => { setPayError(''); setPayRequest({ paymentId }); }}
+            onReceiptRequest={handleReceiptRequest}
+            canSettle={(installment) => canSettleInstallment(user, installment)}
+            readOnly={user?.accountStatus === 'DEFAULTED'}
+            pagination={winsPagination}
+            onPageChange={(page) => setPages((current) => ({ ...current, wins: page }))}
           />
         ) : null}
 
         {activeTab === 'passes' ? (
-          <ReleasePassesTab passes={passes} loading={passesLoading} error={passesError} />
+          <ReleasePassesTab
+            passes={passes.map((pass) => ({ ...pass, ...(passDetails[pass.listingId] || {}) }))}
+            loading={passesLoading}
+            error={passesError}
+            pagination={passesPagination}
+            onPageChange={(page) => setPages((current) => ({ ...current, passes: page }))}
+            onLoadDetails={handlePassDetailRequest}
+            detailLoading={passDetailLoading}
+            detailErrors={passDetailErrors}
+          />
         ) : null}
 
         {activeTab === 'deposits' ? (
-          <DepositsTab deposits={deposits} loading={depositsLoading} error={depositsError} />
+          <DepositsTab deposits={deposits} loading={depositsLoading} error={depositsError} pagination={depositsPagination} onPageChange={(page) => setPages((current) => ({ ...current, deposits: page }))} />
         ) : null}
       </div>
 
@@ -563,6 +632,7 @@ export function BidderDashboardPage() {
         evaluation={registrationTarget ? eligibilityBySession[registrationTarget.sessionId] : null}
         submitting={registrationSubmitting}
         error={registrationError}
+        readOnly={user?.accountStatus === 'DEFAULTED'}
         onConfirm={handleRegistrationConfirm}
       />
 
@@ -577,17 +647,31 @@ export function BidderDashboardPage() {
         requireSelfOutbidConfirm={selfOutbidRequired}
       />
 
+      {payError && !payRequest ? <p className="alert alert--info" role="status">{payError}</p> : null}
       {payTarget ? (
         <PayModal
-          key={payTarget?.winId ?? 'pay-modal'}
+          key={payTarget.installment.paymentId}
           open
           onClose={closePayModal}
-          win={payTarget}
+          win={payTarget.win}
+          installment={payTarget.installment}
           onSubmit={handlePaySubmit}
           submitting={paySubmitting}
           error={payError}
         />
       ) : null}
+      <ModalFrame
+        open={Boolean(receipt || receiptLoading || receiptError)}
+        onClose={() => { setReceipt(null); setReceiptError(''); }}
+        labelledBy="receipt-title"
+      >
+            <h2 id="receipt-title">Payment receipt details</h2>
+            {receiptLoading ? <p>Loading receipt…</p> : null}
+            {receiptError ? <p className="alert alert--error" role="alert">{receiptError}</p> : null}
+            {receipt ? <pre>{JSON.stringify(receipt, null, 2)}</pre> : null}
+            <p>Simulated payment ledger record.</p>
+            <button type="button" className="btn btn--outline" onClick={() => { setReceipt(null); setReceiptError(''); }}>Close</button>
+      </ModalFrame>
     </div>
   );
 }

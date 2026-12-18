@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ApiNotImplementedError,
+  canSettleInstallment,
   evaluateBidderEligibility,
   fetchAuctionSessions,
   fetchMyDeposits,
@@ -10,6 +10,7 @@ import {
   isSelfOutbidConfirmationError,
   minimumNextBid,
   normalizeParticipation,
+  getRegistrationEligibility,
   normalizeSession,
   parseTaxCardExpiryUtc,
   placeBid,
@@ -164,13 +165,13 @@ describe('evaluateBidderEligibility', () => {
     expect(result.checks.find((c) => c.key === 'bidderType').passed).toBe(false);
   });
 
-  it('fails for a non-joinable session', () => {
+  it('keeps account eligibility separate from the session registration window', () => {
     const result = evaluateBidderEligibility(verifiedBidder, {
       status: 'CLOSED',
       allowedBidderTypes: ['INDIVIDUAL'],
     });
-    expect(result.eligible).toBe(false);
-    expect(result.checks.find((c) => c.key === 'sessionStatus').passed).toBe(false);
+    expect(result.eligible).toBe(true);
+    expect(getRegistrationEligibility({ statusRaw: 'LIVE' }, verifiedBidder, null).allowed).toBe(false);
   });
 });
 
@@ -213,23 +214,20 @@ describe('session status mapping and bid validation', () => {
     ['DRAFT', false],
     ['PENDING_APPROVAL', false],
     ['SCHEDULED', true],
-    ['LIVE', true],
+    ['LIVE', false],
     ['CLOSED', false],
     ['CANCELLED', false],
     ['SUSPENDED', false],
     ['SOMETHING_UNKNOWN', false],
-    ['OPEN', true],
-    ['UPCOMING', true],
+    ['OPEN', false],
+    ['UPCOMING', false],
   ])('raw status %s joinable=%s (eligibility by raw status)', (raw, expected) => {
     const result = evaluateBidderEligibility(verifiedBidder, {
       status: sessionDisplayStatus(raw),
       statusRaw: raw,
       allowedBidderTypes: ['INDIVIDUAL'],
     });
-    expect(result.checks.find((c) => c.key === 'sessionStatus').passed).toBe(expected);
-    expect(sessionAcceptsRegistrations(raw)).toBe(
-      ['SCHEDULED', 'LIVE', 'OPEN', 'UPCOMING'].includes(raw),
-    );
+    expect(sessionAcceptsRegistrations(raw)).toBe(expected);
   });
 
   it('raw DRAFT displaying as UPCOMING is still ineligible', () => {
@@ -237,8 +235,7 @@ describe('session status mapping and bid validation', () => {
     const session = normalizeSession({ sessionId: 9, sessionStatus: 'DRAFT', depositAmount: 0, listings: [] });
     expect(session.status).toBe('UPCOMING');
     expect(session.statusRaw).toBe('DRAFT');
-    const result = evaluateBidderEligibility(verifiedBidder, session);
-    expect(result.checks.find((c) => c.key === 'sessionStatus').passed).toBe(false);
+    expect(getRegistrationEligibility(session, verifiedBidder, null).allowed).toBe(false);
   });
 
   it('rejects a bid below the minimum', () => {
@@ -341,15 +338,15 @@ describe('normalizeSession', () => {
 describe('mock bidder API adapter', () => {
   it('fetches mock sessions and applies search/status filters', async () => {
     const all = await fetchAuctionSessions();
-    expect(all.length).toBe(3);
+    expect(all.data.length).toBe(3);
 
     const searched = await fetchAuctionSessions({ search: 'Customs' });
-    expect(searched.length).toBe(1);
-    expect(searched[0].sessionId).toBe('SES-2026-019');
+    expect(searched.data.length).toBe(1);
+    expect(searched.data[0].sessionId).toBe('SES-2026-019');
 
     const openOnly = await fetchAuctionSessions({ status: 'OPEN' });
-    expect(openOnly.length).toBe(2);
-    expect(openOnly.every((s) => s.status === 'OPEN')).toBe(true);
+    expect(openOnly.data.length).toBe(1);
+    expect(openOnly.data.every((s) => s.status === 'OPEN')).toBe(true);
   });
 
   it('registers for a session and creates a HELD deposit', async () => {
@@ -358,50 +355,49 @@ describe('mock bidder API adapter', () => {
 
     const deposits = await fetchMyDeposits();
     // The new deposit is appended after the four sample deposits.
-    const created = deposits[deposits.length - 1];
+    const created = deposits.data[deposits.data.length - 1];
     expect(created).toBeDefined();
     expect(created.sessionId).toBe('SES-2026-019');
     expect(created.status).toBe('HELD');
 
     const sessions = await fetchAuctionSessions({ search: 'Alexandria' });
-    expect(sessions[0].registered).toBe(true);
-    expect(sessions[0].depositStatus).toBe('HELD');
+    expect(sessions.data[0].registered).toBe(true);
+    expect(sessions.data[0].depositStatus).toBe('HELD');
   });
 
   it('rejects bids below the minimum', async () => {
     await registerForSession('SES-2026-019', verifiedBidder);
     const sessions = await fetchAuctionSessions({ search: 'Alexandria' });
-    const listing = sessions[0].items[0];
+    const listing = sessions.data[0].items[0];
     await expect(
       placeBid('SES-2026-019', listing.listingId, 100, verifiedBidder),
     ).rejects.toThrow();
   });
 
   it('places a valid bid and updates the mock state', async () => {
-    await registerForSession('SES-2026-019', verifiedBidder);
-    const sessions = await fetchAuctionSessions({ search: 'Alexandria' });
-    const listing = sessions[0].items.find((i) => i.itemId === 'LOT-512');
+    const sessions = await fetchAuctionSessions({ search: 'Ministry of Finance' });
+    const listing = sessions.data[0].items.find((i) => i.itemId === 'LOT-401');
     const result = await placeBid(
-      'SES-2026-019',
+      'SES-2026-014',
       listing.listingId,
-      1200000,
+      550000,
       verifiedBidder,
     );
-    expect(result.bidAmount).toBe(1200000);
-    const updated = (await fetchAuctionSessions({ search: 'Alexandria' }))[0]
-      .items.find((i) => i.itemId === 'LOT-512');
-    expect(updated.highestBid).toBe(1200000);
-    expect(updated.bidCount).toBe(1);
+    expect(result.bidAmount).toBe(550000);
+    const updated = (await fetchAuctionSessions({ search: 'Ministry of Finance' })).data[0]
+      .items.find((i) => i.itemId === 'LOT-401');
+    expect(updated.highestBid).toBe(550000);
+    expect(updated.bidCount).toBe(8);
   });
 
   it('returns sample wins, release passes and deposits', async () => {
     const wins = await fetchMyWins();
-    expect(wins.length).toBeGreaterThanOrEqual(2);
+    expect(wins.data.length).toBeGreaterThanOrEqual(2);
     const passes = await fetchMyReleasePasses();
-    expect(passes.length).toBe(2);
+    expect(passes.data.length).toBe(2);
     const deposits = await fetchMyDeposits();
-    expect(deposits.length).toBe(4);
-    expect(deposits.map((d) => d.status)).toEqual(
+    expect(deposits.data.length).toBe(4);
+    expect(deposits.data.map((d) => d.status)).toEqual(
       expect.arrayContaining(['HELD', 'ELIGIBLE', 'REFUNDED', 'FORFEITED']),
     );
   });
@@ -416,7 +412,7 @@ describe('mock bidder API adapter', () => {
     const result = await placeBid('SES-2026-014', 'LIST-401', 550000, verifiedBidder);
     expect(result.bidCount).toBe(8);
     const sessions = await fetchAuctionSessions({ search: 'Ministry of Finance' });
-    expect(sessions[0].items.find((i) => i.itemId === 'LOT-401').bidCount).toBe(8);
+    expect(sessions.data[0].items.find((i) => i.itemId === 'LOT-401').bidCount).toBe(8);
   });
 
   it('rejects silent self-outbid and allows explicitly confirmed self-outbid (LOT-402)', async () => {
@@ -426,32 +422,33 @@ describe('mock bidder API adapter', () => {
     ).resolves.toMatchObject({ bidAmount: 680000, bidCount: 5 });
   });
 
-  it('rejects paying an already-paid win and clones returned wins', async () => {
+  it('rejects paying an already-paid installment and clones returned wins', async () => {
     const { mockBidderApi } = await import('./bidderMock.js');
-    const win = (await fetchMyWins()).find((w) => w.sellerApproval === 'APPROVED');
-    await mockBidderApi.payForWin(win.winId, { channel: 'CARD' });
-    await expect(mockBidderApi.payForWin(win.winId, { channel: 'CARD' })).rejects.toThrow(/already been paid/);
+    const win = (await fetchMyWins()).data.find((w) => w.sellerApproval === 'APPROVED');
+    const paymentId = win.installments[0].paymentId;
+    await mockBidderApi.payInstallment(paymentId);
+    await expect(mockBidderApi.payInstallment(paymentId)).rejects.toThrow(/already been paid/);
     const wins1 = await fetchMyWins();
-    wins1[0].winningBid = 1;
+    wins1.data[0].winningBid = 1;
     const wins2 = await fetchMyWins();
-    expect(wins2[0].winningBid).not.toBe(1);
+    expect(wins2.data[0].winningBid).not.toBe(1);
   });
 
   it('resetBidderMock restores initial fixtures', async () => {
     await registerForSession('SES-2026-019', verifiedBidder);
     resetBidderMock();
     const sessions = await fetchAuctionSessions();
-    expect(sessions.find((s) => s.sessionId === 'SES-2026-019').registered).toBe(false);
-    expect(sessions.find((s) => s.sessionId === 'SES-2026-014').registered).toBe(true);
-    expect(sessions.find((s) => s.sessionId === 'SES-2026-014').items[0].bidCount).toBe(7);
-    expect((await fetchMyDeposits()).length).toBe(4);
+    expect(sessions.data.find((s) => s.sessionId === 'SES-2026-019').registered).toBe(false);
+    expect(sessions.data.find((s) => s.sessionId === 'SES-2026-014').registered).toBe(true);
+    expect(sessions.data.find((s) => s.sessionId === 'SES-2026-014').items[0].bidCount).toBe(7);
+    expect((await fetchMyDeposits()).data.length).toBe(4);
   });
 
   it('simulates payment for an approved win', async () => {
     const { mockBidderApi } = await import('./bidderMock.js');
-    const win = (await fetchMyWins()).find((w) => w.sellerApproval === 'APPROVED');
+    const win = (await fetchMyWins()).data.find((w) => w.sellerApproval === 'APPROVED');
     expect(win).toBeDefined();
-    const result = await mockBidderApi.payForWin(win.winId, { channel: 'CARD' });
+    const result = await mockBidderApi.payInstallment(win.installments[0].paymentId);
     expect(result.paymentStatus).toBe('PAID');
   });
 
@@ -463,7 +460,7 @@ describe('mock bidder API adapter', () => {
     });
     await registerForSession('SES-2026-019', verifiedBidder);
     const sessions = await fetchAuctionSessions({ search: 'Customs' });
-    const listing = sessions[0].items.find((i) => i.itemId === 'LOT-512');
+    const listing = sessions.data[0].items.find((i) => i.itemId === 'LOT-512');
     await expect(
       placeBid('SES-2026-019', listing.listingId, 1200000, otherBidder),
     ).rejects.toThrow(/register/);
@@ -471,11 +468,13 @@ describe('mock bidder API adapter', () => {
 
   it('issues an active release pass when an approved win is paid', async () => {
     const { mockBidderApi } = await import('./bidderMock.js');
-    const win = (await fetchMyWins()).find((w) => w.sellerApproval === 'APPROVED');
-    await mockBidderApi.payForWin(win.winId, { channel: 'CARD' });
+    const win = (await fetchMyWins()).data.find((w) => w.sellerApproval === 'APPROVED');
+    for (const installment of win.installments) {
+      await mockBidderApi.payInstallment(installment.paymentId);
+    }
     const passes = await fetchMyReleasePasses();
     expect(
-      passes.some(
+      passes.data.some(
         (pass) => pass.itemTitle === win.itemTitle && pass.status === 'ACTIVE',
       ),
     ).toBe(true);
@@ -487,10 +486,21 @@ describe('live API adapter (mock disabled)', () => {
     vi.stubEnv('VITE_BIDDER_MOCK', 'false');
   });
 
-  it('reports missing bidder endpoints as not implemented', async () => {
-    await expect(fetchMyWins()).rejects.toBeInstanceOf(ApiNotImplementedError);
-    await expect(fetchMyReleasePasses()).rejects.toBeInstanceOf(ApiNotImplementedError);
-    await expect(fetchMyDeposits()).rejects.toBeInstanceOf(ApiNotImplementedError);
+  it('fetches wins, release passes, and deposits from implemented bidder endpoints', async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (String(url).includes('/wins')) return jsonResponse({ data: [], pagination: {} });
+      if (String(url).includes('/release-passes')) return jsonResponse({ data: [], pagination: {} });
+      return jsonResponse({ items: [], pagination: {} });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await fetchMyWins()).data).toEqual([]);
+    expect((await fetchMyReleasePasses()).data).toEqual([]);
+    expect((await fetchMyDeposits()).data).toEqual([]);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(expect.arrayContaining([
+      expect.stringContaining('/api/users/me/wins'),
+      expect.stringContaining('/api/users/me/release-passes'),
+      expect.stringContaining('/api/users/me/participations'),
+    ]));
   });
 
   it('fetches sessions through the shared apiRequest', async () => {
@@ -508,8 +518,8 @@ describe('live API adapter (mock disabled)', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const sessions = await fetchAuctionSessions();
-    expect(sessions.length).toBe(1);
-    expect(sessions[0].status).toBe('UPCOMING');
+    expect(sessions.data.length).toBe(1);
+    expect(sessions.data[0].status).toBe('UPCOMING');
     expect(fetchMock).toHaveBeenCalled();
     const call = fetchMock.mock.calls[0];
     expect(String(call[0])).toContain('/api/sessions');
@@ -525,7 +535,7 @@ describe('live API adapter (mock disabled)', () => {
     expect(call[1].method).toBe('POST');
   });
 
-  it('normalizes real participations shape and merges it into sessions', async () => {
+  it('normalizes participation rows while sessions remain on their own server page', async () => {
     const participation = normalizeParticipation({
       registration: { bidderId: 7, sessionId: 1, registerDate: '2026-12-01', refundStatus: 'HELD' },
       payment: null,
@@ -551,11 +561,9 @@ describe('live API adapter (mock disabled)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const sessions = await fetchAuctionSessions();
-    expect(sessions.find((s) => s.sessionId === '1').registered).toBe(true);
-    expect(sessions.find((s) => s.sessionId === '1').depositStatus).toBe('HELD');
-    expect(sessions.find((s) => s.sessionId === '2').registered).toBe(false);
+    expect(sessions.data).toHaveLength(2);
     const parts = await fetchMyParticipations();
-    expect(parts).toHaveLength(1);
+    expect(parts.items).toHaveLength(1);
   });
 
   it('places bids through POST /api/listings/:listingId/bids', async () => {
@@ -568,7 +576,7 @@ describe('live API adapter (mock disabled)', () => {
     expect(JSON.parse(call[1].body)).toEqual({ bidAmount: 1500 });
   });
 
-  it('paginates sessions and participations and never sends ?search= to /api/sessions', async () => {
+  it('requests one explicit session and participation page and never sends search to /api/sessions', async () => {
     const fetchMock = vi.fn(async (url) => {
       const u = String(url);
       if (u.includes('/api/users/me/participations')) {
@@ -583,12 +591,6 @@ describe('live API adapter (mock disabled)', () => {
           pagination: { hasNextPage: true },
         });
       }
-      if (u.includes('page=2')) {
-        return jsonResponse({
-          data: [{ sessionId: 2, sessionStatus: 'LIVE', listings: [] }],
-          pagination: { hasNextPage: false },
-        });
-      }
       return jsonResponse({
         data: [{ sessionId: 1, sessionStatus: 'LIVE', listings: [] }],
         pagination: { hasNextPage: true },
@@ -596,17 +598,17 @@ describe('live API adapter (mock disabled)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const sessions = await fetchAuctionSessions({ search: 'Auction' });
-    expect(sessions.map((s) => s.sessionId)).toEqual(['1', '2']);
+    const sessions = await fetchAuctionSessions({ page: 1, limit: 20 });
+    expect(sessions.data.map((s) => s.sessionId)).toEqual(['1']);
 
     const parts = await fetchMyParticipations();
-    expect(parts.map((p) => p.sessionId)).toEqual(['1', '2']);
+    expect(parts.items.map((p) => p.sessionId)).toEqual(['1']);
 
     const sessionUrls = fetchMock.mock.calls
       .map((call) => String(call[0]))
       .filter((u) => u.includes('/api/sessions'));
-    expect(sessionUrls.length).toBe(2);
+    expect(sessionUrls.length).toBe(1);
     expect(sessionUrls.every((u) => !u.includes('search='))).toBe(true);
-    expect(sessionUrls.some((u) => u.includes('page=2'))).toBe(true);
+    expect(sessionUrls.some((u) => u.includes('page=1'))).toBe(true);
   });
 });
