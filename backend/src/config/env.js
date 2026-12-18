@@ -31,6 +31,8 @@ const envSchema = z.object({
   DOWN_PAYMENT_DUE_DAYS: z.coerce.number().int().positive().default(3),
   FINAL_BALANCE_DUE_DAYS: z.coerce.number().int().positive().default(7),
   TRUST_PROXY: z.string().optional(),
+  JOBS_ENABLED: z.enum(['true', 'false']).optional(),
+  JOBS_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
   // Where uploaded item photos are stored and the public URL of this API
   // (photo URLs saved in the DB are built from it).
   UPLOADS_DIR: z.string().trim().min(1).optional(),
@@ -135,6 +137,8 @@ export function parseEnv(rawEnv) {
     DOWN_PAYMENT_DUE_DAYS,
     FINAL_BALANCE_DUE_DAYS,
     TRUST_PROXY,
+    JOBS_ENABLED,
+    JOBS_INTERVAL_SECONDS,
     UPLOADS_DIR,
     PUBLIC_API_URL,
   } = parsed.data;
@@ -165,6 +169,12 @@ export function parseEnv(rawEnv) {
     downPaymentDueDays: DOWN_PAYMENT_DUE_DAYS,
     finalBalanceDueDays: FINAL_BALANCE_DUE_DAYS,
     trustProxy,
+    // Background jobs default to on, except under NODE_ENV=test.
+    jobsEnabled:
+      JOBS_ENABLED === undefined
+        ? NODE_ENV !== 'test'
+        : JOBS_ENABLED === 'true',
+    jobsIntervalSeconds: JOBS_INTERVAL_SECONDS,
     uploadsDir: path.resolve(BACKEND_ROOT, UPLOADS_DIR ?? 'uploads'),
     publicApiUrl: parsePublicApiUrl(PUBLIC_API_URL, NODE_ENV, PORT),
   });

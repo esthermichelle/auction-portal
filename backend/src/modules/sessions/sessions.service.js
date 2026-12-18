@@ -14,6 +14,7 @@ import {
 } from '../../utils/common.schema.js';
 import { insertSessionAuditLog } from '../audit/audit.service.js';
 import * as repository from './sessions.repository.js';
+import { publishSessionUpdated } from '../../realtime/realtime.events.js';
 
 const MONITORABLE_SESSION_STATUSES = [
   SESSION_STATUSES.SCHEDULED,
@@ -470,7 +471,7 @@ export async function leaveSessionMonitoring(adminId, sessionId) {
 
 export async function suspendAuctionSession(adminId, sessionId, reason) {
   const trimmedReason = requireReason(reason, 'Suspension reason is required');
-  return withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
     const session = await requireLockedSession(sessionId, client);
     if (session.sessionStatus !== SESSION_STATUSES.LIVE) {
       throw new AppError(409, 'Only live sessions can be suspended');
@@ -479,7 +480,7 @@ export async function suspendAuctionSession(adminId, sessionId, reason) {
       throw new AppError(409, 'Session has already passed its end time');
     }
     // Listings remain LIVE; bidding checks session_status = 'LIVE' directly.
-    const updated = await repository.updateSessionStatus(
+    const suspended = await repository.updateSessionStatus(
       sessionId,
       SESSION_STATUSES.SUSPENDED,
       client,
@@ -497,8 +498,10 @@ export async function suspendAuctionSession(adminId, sessionId, reason) {
       },
       client,
     );
-    return updated;
+    return suspended;
   });
+  publishSessionUpdated(updated);
+  return updated;
 }
 
 export async function resumeAuctionSession(
@@ -507,7 +510,7 @@ export async function resumeAuctionSession(
   { newEndTime, reason } = {},
 ) {
   const trimmedReason = normalizeOptionalReason(reason);
-  return withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
     const session = await requireLockedSession(sessionId, client);
     if (session.sessionStatus !== SESSION_STATUSES.SUSPENDED) {
       throw new AppError(409, 'Only suspended sessions can be resumed');
@@ -523,7 +526,7 @@ export async function resumeAuctionSession(
       await ensureValidEndTimeExtension(sessionId, newEndTime, client);
     }
 
-    const updated = await repository.updateSessionStatusAndEndTime(
+    const resumed = await repository.updateSessionStatusAndEndTime(
       sessionId,
       SESSION_STATUSES.LIVE,
       newEndTime ?? null,
@@ -535,7 +538,7 @@ export async function resumeAuctionSession(
       newEndTime !== undefined
         ? formatEndTimeChangeDescription(
             session.endTime,
-            updated.endTime,
+            resumed.endTime,
             trimmedReason,
           )
         : trimmedReason;
@@ -552,8 +555,10 @@ export async function resumeAuctionSession(
       },
       client,
     );
-    return updated;
+    return resumed;
   });
+  publishSessionUpdated(updated);
+  return updated;
 }
 
 export async function extendAuctionSession(
@@ -562,7 +567,7 @@ export async function extendAuctionSession(
   { newEndTime, reason } = {},
 ) {
   const trimmedReason = requireReason(reason, 'Extension reason is required');
-  return withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
     const session = await requireLockedSession(sessionId, client);
     if (!LIVE_INCIDENT_SESSION_STATUSES.includes(session.sessionStatus)) {
       throw new AppError(
@@ -579,7 +584,7 @@ export async function extendAuctionSession(
 
     await ensureValidEndTimeExtension(sessionId, newEndTime, client);
 
-    const updated = await repository.updateSessionEndTime(
+    const extended = await repository.updateSessionEndTime(
       sessionId,
       newEndTime,
       client,
@@ -591,7 +596,7 @@ export async function extendAuctionSession(
         actionType: SESSION_AUDIT_ACTIONS.EXTEND_SESSION,
         actionDescription: formatEndTimeChangeDescription(
           session.endTime,
-          updated.endTime,
+          extended.endTime,
           trimmedReason,
         ),
         adminId,
@@ -601,8 +606,10 @@ export async function extendAuctionSession(
       },
       client,
     );
-    return updated;
+    return extended;
   });
+  publishSessionUpdated(updated);
+  return updated;
 }
 
 export async function cancelAuctionSession(adminId, sessionId, reason) {
@@ -610,7 +617,7 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
     reason,
     'Cancellation reason is required',
   );
-  return withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
     const session = await requireLockedSession(sessionId, client);
     if (!MONITORABLE_SESSION_STATUSES.includes(session.sessionStatus)) {
       throw new AppError(
@@ -633,7 +640,7 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
       await repository.releaseLots(lotIds, client);
     }
     await repository.markHeldDepositsEligible(sessionId, client);
-    const updated = await repository.updateSessionStatus(
+    const cancelled = await repository.updateSessionStatus(
       sessionId,
       SESSION_STATUSES.CANCELLED,
       client,
@@ -653,17 +660,20 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
       },
       client,
     );
-    return updated;
+    return cancelled;
   });
+  publishSessionUpdated(updated);
+  return updated;
 }
 
-// Exported for Phase 7; not wired to a background worker in this PR.
-// Missed sessions whose end time has passed need separate Phase 7 handling.
+// Called by the Phase 7 job runner (src/jobs). Sessions whose end time has
+// already passed are opened too; the auto-close job closes them next.
 export async function openDueSessions() {
-  return withTransaction(async (client) => {
+  const openedSessions = await withTransaction(async (client) => {
     const sessionIds = await repository.lockDueSessions(client);
+    const opened = [];
     for (const sessionId of sessionIds) {
-      await repository.updateSessionStatus(
+      const updated = await repository.updateSessionStatus(
         sessionId,
         SESSION_STATUSES.LIVE,
         client,
@@ -679,9 +689,14 @@ export async function openDueSessions() {
         },
         client,
       );
+      opened.push(updated);
     }
-    return sessionIds;
+    return opened;
   });
+  for (const session of openedSessions) {
+    publishSessionUpdated(session);
+  }
+  return openedSessions.map(({ sessionId }) => sessionId);
 }
 
 // for Phase 7 SYSTEM jobs; closes one ended LIVE session atomically.
@@ -693,7 +708,7 @@ export async function closeSession(
     throw new TypeError('closeSession must run with actorType SYSTEM');
   }
 
-  return withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
     // Lock order: AUCTION_SESSION -> AUCTION_LISTING -> LOT -> PARTICIPATES_IN.
     const session = await requireLockedSession(sessionId, client);
     if (session.sessionStatus !== SESSION_STATUSES.LIVE) {
@@ -751,7 +766,7 @@ export async function closeSession(
       client,
     );
 
-    const updated = await repository.updateSessionStatus(
+    const closed = await repository.updateSessionStatus(
       sessionId,
       SESSION_STATUSES.CLOSED,
       client,
@@ -768,6 +783,8 @@ export async function closeSession(
       client,
     );
 
-    return updated;
+    return closed;
   });
+  publishSessionUpdated(updated);
+  return updated;
 }

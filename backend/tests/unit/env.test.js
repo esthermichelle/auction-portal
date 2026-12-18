@@ -185,6 +185,42 @@ describe('parseEnv', () => {
       }),
     ).toThrow(/FINAL_BALANCE_DUE_DAYS/);
   });
+
+  it('enables background jobs by default except under NODE_ENV=test', () => {
+    expect(parseEnv(BASE_ENV).jobsEnabled).toBe(true);
+    expect(
+      parseEnv({
+        ...BASE_ENV,
+        NODE_ENV: 'production',
+        CORS_ORIGINS: 'https://a.test',
+      }).jobsEnabled,
+    ).toBe(true);
+    expect(parseEnv({ ...BASE_ENV, NODE_ENV: 'test' }).jobsEnabled).toBe(false);
+    expect(parseEnv(BASE_ENV).jobsIntervalSeconds).toBe(30);
+  });
+
+  it('lets JOBS_ENABLED override the default in either direction', () => {
+    expect(parseEnv({ ...BASE_ENV, JOBS_ENABLED: 'false' }).jobsEnabled).toBe(
+      false,
+    );
+    expect(
+      parseEnv({ ...BASE_ENV, NODE_ENV: 'test', JOBS_ENABLED: 'true' })
+        .jobsEnabled,
+    ).toBe(true);
+  });
+
+  it('rejects invalid JOBS_ENABLED and out-of-range JOBS_INTERVAL_SECONDS', () => {
+    expect(() => parseEnv({ ...BASE_ENV, JOBS_ENABLED: 'yes' })).toThrow(
+      /JOBS_ENABLED/,
+    );
+    expect(() => parseEnv({ ...BASE_ENV, JOBS_INTERVAL_SECONDS: '1' })).toThrow(
+      /JOBS_INTERVAL_SECONDS/,
+    );
+    expect(
+      parseEnv({ ...BASE_ENV, JOBS_INTERVAL_SECONDS: '60' })
+        .jobsIntervalSeconds,
+    ).toBe(60);
+  });
 });
 
 describe('upload settings', () => {

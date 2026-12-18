@@ -121,6 +121,14 @@ export async function sessionExists(sessionId, client = pool) {
   return rows[0].session_exists;
 }
 
+export async function findSessionStatus(sessionId, client = pool) {
+  const { rows } = await client.query(
+    'SELECT session_status FROM auction_session WHERE session_id = $1',
+    [sessionId],
+  );
+  return rows[0]?.session_status ?? null;
+}
+
 export async function updateSessionStatus(sessionId, status, client) {
   const { rows } = await client.query(
     `UPDATE auction_session SET session_status = $2
@@ -511,7 +519,10 @@ export async function lockDueSessions(client) {
   const { rows } = await client.query(
     `SELECT s.session_id FROM auction_session s
      WHERE s.session_status = 'SCHEDULED'
-       AND s.start_time <= NOW() AND s.end_time > NOW()
+       -- No end_time filter: a session whose whole window passed while still
+       -- SCHEDULED (e.g. server was down) is opened here and then closed by
+       -- the auto-close job in the same pass, instead of staying stuck.
+       AND s.start_time <= NOW()
        AND EXISTS (
          SELECT 1 FROM auction_listing al
          WHERE al.session_id = s.session_id AND al.listing_status = 'SCHEDULED'
