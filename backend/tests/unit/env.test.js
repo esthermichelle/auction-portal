@@ -193,6 +193,7 @@ describe('parseEnv', () => {
         ...BASE_ENV,
         NODE_ENV: 'production',
         CORS_ORIGINS: 'https://a.test',
+        PUBLIC_API_URL: 'https://api.a.test',
       }).jobsEnabled,
     ).toBe(true);
     expect(parseEnv({ ...BASE_ENV, NODE_ENV: 'test' }).jobsEnabled).toBe(false);
