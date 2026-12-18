@@ -1,4 +1,5 @@
 import { formatDate, formatMoney } from '../../utils/format.js';
+import { Link } from 'react-router-dom';
 import { PaginationControls } from './PaginationControls.jsx';
 
 function statusIndicatorClass(status) {
@@ -133,7 +134,7 @@ export function BrowseAuctions({
             <article key={session.sessionId} className="session-card">
               <header className="session-card__header">
                 <div>
-                  <h3 className="session-card__title">{session.title}</h3>
+                  <h3 className="session-card__title"><Link to={`/auctions/${session.sessionId}`}>{session.title}</Link></h3>
                   <p className="session-card__sub">
                     {session.authority} · {session.location}
                   </p>
@@ -168,7 +169,7 @@ export function BrowseAuctions({
                       <span className="lot-tag">{listing.lotNumber}</span>
                       <span className="lot-category">{listing.category}</span>
                     </div>
-                    <h4 className="lot-card__title">{listing.title}</h4>
+                    <h4 className="lot-card__title"><Link to={`/listings/${listing.listingId}`}>{listing.title}</Link></h4>
                     <p className="lot-card__condition">{listing.condition}</p>
                     <dl className="lot-pricing">
                       <div className="lot-pricing__item lot-pricing__item--lead">

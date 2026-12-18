@@ -49,9 +49,9 @@ describe('Layout navigation', () => {
   beforeEach(() => setCsrfToken(null));
   afterEach(() => setCsrfToken(null));
 
-  it('admin sees Dashboard and Audit Logs only (no duplicate Home link)', async () => {
+  it('admin sees Browse Auctions, Dashboard, and Audit Logs', async () => {
     await renderLayout('ADMIN', '/admin');
-    expect(navLinkNames()).toEqual(['Dashboard', 'Audit Logs']);
+    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard', 'Audit Logs']);
     expect(screen.queryByRole('link', { name: /^home$/i })).toBeNull();
   });
 
@@ -73,15 +73,15 @@ describe('Layout navigation', () => {
     expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('seller sees only the Dashboard link', async () => {
+  it('seller sees Browse Auctions and Dashboard', async () => {
     await renderLayout('SELLER', '/seller');
-    expect(navLinkNames()).toEqual(['Dashboard']);
+    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard']);
     expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('href')).toBe('/seller');
   });
 
-  it('bidder sees only the Dashboard link', async () => {
+  it('bidder sees Browse Auctions and Dashboard', async () => {
     await renderLayout('BIDDER', '/bidder');
-    expect(navLinkNames()).toEqual(['Dashboard']);
+    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard']);
     expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('href')).toBe('/bidder');
   });
 });

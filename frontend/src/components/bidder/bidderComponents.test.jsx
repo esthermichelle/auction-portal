@@ -5,6 +5,7 @@ import { BidModal } from './BidModal.jsx';
 import { DepositsTab } from './DepositsTab.jsx';
 import { WinsPaymentsTab } from './WinsPaymentsTab.jsx';
 import { ReleasePassesTab } from './ReleasePassesTab.jsx';
+import { MemoryRouter } from 'react-router-dom';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -15,7 +16,8 @@ afterEach(() => {
 describe('bidder component regressions', () => {
   it('shows a legitimate zero deposit as 0, not a dash', () => {
     render(
-      <BrowseAuctions
+      <MemoryRouter>
+        <BrowseAuctions
         sessions={[{
           sessionId: 'S1', title: 'Zero deposit session', authority: 'A', location: 'L',
           status: 'OPEN', depositRequired: 0, depositStatus: null, registered: true, items: [],
@@ -30,7 +32,8 @@ describe('bidder component regressions', () => {
         userEligible
         onRegisterRequest={vi.fn()}
         onBidRequest={vi.fn()}
-      />,
+        />
+      </MemoryRouter>,
     );
     expect(screen.getByText('0')).toBeTruthy();
   });
@@ -101,7 +104,8 @@ describe('bidder component regressions', () => {
   it('explains why registration is disabled on a dealer-only session', () => {
     const reason = 'This session is restricted to DEALER bidders.';
     render(
-      <BrowseAuctions
+      <MemoryRouter>
+        <BrowseAuctions
         sessions={[{
           sessionId: 'S1', title: 'Dealer only', authority: 'A', location: 'L',
           status: 'OPEN', depositRequired: 100, depositStatus: null, registered: false, items: [],
@@ -116,7 +120,8 @@ describe('bidder component regressions', () => {
         userEligible
         onRegisterRequest={vi.fn()}
         onBidRequest={vi.fn()}
-      />,
+        />
+      </MemoryRouter>,
     );
     const button = screen.getByText('Register for this session');
     expect(button.disabled).toBe(true);
@@ -126,7 +131,8 @@ describe('bidder component regressions', () => {
 
   it('explains that registration is required before bidding', () => {
     render(
-      <BrowseAuctions
+      <MemoryRouter>
+        <BrowseAuctions
         sessions={[{
           sessionId: 'S1', title: 'Open session', authority: 'A', location: 'L',
           status: 'OPEN', depositRequired: 100, depositStatus: null, registered: false,
@@ -146,7 +152,8 @@ describe('bidder component regressions', () => {
         userEligible
         onRegisterRequest={vi.fn()}
         onBidRequest={vi.fn()}
-      />,
+        />
+      </MemoryRouter>,
     );
     const button = screen.getByText('Place bid');
     expect(button.disabled).toBe(true);

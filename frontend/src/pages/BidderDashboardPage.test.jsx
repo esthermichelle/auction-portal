@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { BidderDashboardPage } from './BidderDashboardPage.jsx';
 import { AuthContext } from '../context/AuthContext.jsx';
 import { resetBidderMock } from '../api/bidderMock.js';
+import { MemoryRouter } from 'react-router-dom';
 
 const user = {
   userId: '1',
@@ -23,22 +24,24 @@ function jsonResponse(body, status = 200) {
 }
 
 function renderDashboard() {  return render(
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading: false,
-        isAuthenticated: true,
-        isDefaulted: false,
-        isDealerTaxExpired: false,
-        sessionError: '',
-        login: vi.fn(),
-        register: vi.fn(),
-        logout: vi.fn(),
-        refreshSession: vi.fn(),
-      }}
-    >
-      <BidderDashboardPage />
-    </AuthContext.Provider>,
+    <MemoryRouter>
+      <AuthContext.Provider
+        value={{
+          user,
+          isLoading: false,
+          isAuthenticated: true,
+          isDefaulted: false,
+          isDealerTaxExpired: false,
+          sessionError: '',
+          login: vi.fn(),
+          register: vi.fn(),
+          logout: vi.fn(),
+          refreshSession: vi.fn(),
+        }}
+      >
+        <BidderDashboardPage />
+      </AuthContext.Provider>
+    </MemoryRouter>,
   );
 }
 
