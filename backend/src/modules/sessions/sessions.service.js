@@ -666,8 +666,8 @@ export async function cancelAuctionSession(adminId, sessionId, reason) {
   return updated;
 }
 
-// Exported for Phase 7; not wired to a background worker in this PR.
-// Missed sessions whose end time has passed need separate Phase 7 handling.
+// Called by the Phase 7 job runner (src/jobs). Sessions whose end time has
+// already passed are opened too; the auto-close job closes them next.
 export async function openDueSessions() {
   const openedSessions = await withTransaction(async (client) => {
     const sessionIds = await repository.lockDueSessions(client);

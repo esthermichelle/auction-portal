@@ -519,7 +519,10 @@ export async function lockDueSessions(client) {
   const { rows } = await client.query(
     `SELECT s.session_id FROM auction_session s
      WHERE s.session_status = 'SCHEDULED'
-       AND s.start_time <= NOW() AND s.end_time > NOW()
+       -- No end_time filter: a session whose whole window passed while still
+       -- SCHEDULED (e.g. server was down) is opened here and then closed by
+       -- the auto-close job in the same pass, instead of staying stuck.
+       AND s.start_time <= NOW()
        AND EXISTS (
          SELECT 1 FROM auction_listing al
          WHERE al.session_id = s.session_id AND al.listing_status = 'SCHEDULED'
