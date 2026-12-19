@@ -23,7 +23,7 @@ describe('PublicAuctionsPage', () => {
 
     expect((await screen.findByRole('link', { name: 'Auction session 21' })).getAttribute('href')).toBe('/auctions/21');
     expect(screen.getByRole('link', { name: 'View listing' }).getAttribute('href')).toBe('/listings/31');
-    expect(screen.getByText(/Filter current page/)).toBeTruthy();
+    expect(screen.getByText(/Search auctions on this page/)).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'closed' } });
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Auction session 21' })).toBeNull());
     expect(fetchPublicSessions).toHaveBeenCalledTimes(1);

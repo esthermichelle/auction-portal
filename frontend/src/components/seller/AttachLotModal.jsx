@@ -1,3 +1,4 @@
+import { SessionSummary, lotName } from './SessionSummary.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import {
   attachLotToSession,
@@ -9,7 +10,7 @@ import {
 import { getErrorMessage } from '../../api/client.js';
 import { ModalFrame } from '../ModalFrame.jsx';
 
-export function AttachLotModal({ open, onClose, onSaved, session, listing = null, initialLotId = '' }) {
+export function AttachLotModal({ open, onClose, onSaved, session, listing = null, listingName, initialLotId = '' }) {
   const [lots, setLots] = useState([]);
   const [lotId, setLotId] = useState('');
   const [form, setForm] = useState({ startingPrice: '', minBidIncrement: '' });
@@ -25,6 +26,7 @@ export function AttachLotModal({ open, onClose, onSaved, session, listing = null
       minBidIncrement: listing?.minBidIncrement != null ? String(listing.minBidIncrement) : '',
     });
     setError('');
+    setLots([]);
     if (!listing) {
       fetchSellerLots({ lotStatus: 'AVAILABLE' })
         .then((rows) => { if (active) setLots(rows); })
@@ -39,6 +41,8 @@ export function AttachLotModal({ open, onClose, onSaved, session, listing = null
     () => lots.filter((lot) => isLotCompatibleWithSession(lot.lotType, session?.sessionType)),
     [lots, session],
   );
+
+  const selected = compatible.find(lot => String(lot.lotId) === String(lotId));
 
   async function submit(event) {
     event.preventDefault();
@@ -69,25 +73,34 @@ export function AttachLotModal({ open, onClose, onSaved, session, listing = null
       labelledBy="attach-lot-title"
     >
       <form onSubmit={submit}>
-        <h2 id="attach-lot-title">{listing ? 'Edit listing pricing' : 'Assign / re-list a lot'}</h2>
+        <h2 id="attach-lot-title">{listing ? 'Edit pricing' : 'Assign lot'} · Session #{session?.sessionId}</h2>
+        {session && <SessionSummary session={session} />}
+        {listing && <p>Lot #{listing.lotId} · {listingName || listing.lotType}</p>}
         {!listing ? (
           <label>Available lot
             <select required value={lotId} onChange={(event) => setLotId(event.target.value)}>
-              <option value="">Choose a compatible lot</option>
-              {compatible.map((lot) => <option key={lot.lotId} value={lot.lotId}>#{lot.lotId} — {lot.lotType} — {lot.storageSite?.yardName}</option>)}
+              <option value="">Choose a lot</option>
+              {compatible.map((lot) => <option key={lot.lotId} value={lot.lotId}>#{lot.lotId} · {lotName(lot)} · {lot.storageSite?.yardName}</option>)}
             </select>
           </label>
         ) : null}
-        <label>Starting price
-          <input required inputMode="decimal" value={form.startingPrice} onChange={(event) => setForm({ ...form, startingPrice: event.target.value })} />
+        {selected && (
+          <div className="seller-lot-preview" aria-live="polite">
+            <strong>Lot #{selected.lotId} · {selected.storageSite?.yardName}</strong>
+            <ul>{selected.items?.map(item => <li key={item.itemId}>{item.description}</li>)}</ul>
+          </div>
+        )}
+        <label>Starting price (EGP)
+          <input required inputMode="decimal" aria-describedby="opening-help" value={form.startingPrice} onChange={(event) => setForm({ ...form, startingPrice: event.target.value })} />
         </label>
-        <label>Minimum bid increment
-          <input required inputMode="decimal" value={form.minBidIncrement} onChange={(event) => setForm({ ...form, minBidIncrement: event.target.value })} />
+        <p className="seller-pricing-hint" id="opening-help">The lowest opening bid for the whole lot. It must exceed the deposit.</p>
+        <label>Minimum bid increment (EGP)
+          <input required inputMode="decimal" aria-describedby="increment-help" value={form.minBidIncrement} onChange={(event) => setForm({ ...form, minBidIncrement: event.target.value })} />
         </label>
         {error ? <p role="alert" className="seller-error">{error}</p> : null}
         <div className="modal-actions">
           <button type="button" className="btn btn--outline" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className="btn btn--primary" disabled={busy || (!listing && !lotId)}>
+          <button type="submit" className="btn btn--primary" disabled={busy || (!listing && !selected)}>
             {busy ? 'Saving…' : listing ? 'Save pricing' : 'Assign lot'}
           </button>
         </div>

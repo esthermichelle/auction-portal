@@ -13,6 +13,24 @@ import { getErrorMessage } from '../api/client.js';
 import { PaginationControls } from '../components/bidder/PaginationControls.jsx';
 import { ModalFrame } from '../components/bidder/ModalFrame.jsx';
 
+const detailLabels = {
+  fname: 'First name', minit: 'Middle name', lname: 'Last name',
+  userId: 'User ID', nationalId: 'National ID', userRole: 'Role',
+  createdAt: 'Created', taxCardExpiryDate: 'Tax card expiry date',
+};
+
+function detailLabel(key) {
+  return detailLabels[key] ?? key.replace(/[A-Z]/g, letter => ' ' + letter.toLowerCase())
+    .replace(/^./, letter => letter.toUpperCase());
+}
+
+function detailValue(key, value) {
+  if (key === 'createdAt' && Number.isFinite(Date.parse(value))) {
+    return new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+  return String(value);
+}
+
 const FILTERS = {
   userRole: '',
   accountStatus: '',
@@ -233,7 +251,7 @@ export function AdminUsersPage() {
           {detailError ? <FieldError error={detailError} /> : null}
           {selectedUser ? <>
             <dl className="detail-grid">
-              {Object.entries(selectedUser).filter(([key, value]) => !/password/i.test(key) && value != null && typeof value !== 'object').map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}
+              {Object.entries(selectedUser).filter(([key, value]) => !/password/i.test(key) && value != null && typeof value !== 'object').map(([key, value]) => <div key={key}><dt>{detailLabel(key)}</dt><dd>{detailValue(key, value)}</dd></div>)}
             </dl>
             {selectedUser.userRole === 'ADMIN' ? <p>Admin accounts are protected; account status cannot be changed.</p> : statusTargets.length ? (
               <section><h3>Account status</h3><label className="admin-field">New status<select value={statusTarget} onChange={(event) => setStatusTarget(event.target.value)}><option value="">Choose allowed status</option>{statusTargets.map((status) => <option key={status}>{status}</option>)}</select></label><label className="admin-field">Reason (required)<textarea value={statusReason} onChange={(event) => setStatusReason(event.target.value)} required maxLength={500} /></label><button type="button" className="btn btn--primary" disabled={mutating || !statusTarget || !statusReason.trim()} onClick={applyStatusChange}>Update status</button></section>

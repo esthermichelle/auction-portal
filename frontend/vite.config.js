@@ -14,6 +14,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       proxy: {
+        '/uploads/items': { target, changeOrigin: false },
         '/api': {
           target,
           changeOrigin: false,
@@ -22,6 +23,7 @@ export default defineConfig(({ mode }) => {
     },
     preview: {
       proxy: {
+        '/uploads/items': { target, changeOrigin: false },
         '/api': {
           target,
           changeOrigin: false,

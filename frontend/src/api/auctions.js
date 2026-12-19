@@ -47,7 +47,7 @@ export async function fetchListingBidHistory(listingId, { page = 1, limit = 20, 
     summary: {
       highestBidAmount: response?.highestBidAmount ?? null,
       minimumNextBid: response?.minimumNextBid ?? null,
-      bidCount: response?.totalItems ?? 0,
+      bidCount: response?.pagination?.totalItems ?? response?.totalItems ?? data.length,
       listingStatus: response?.listingStatus ?? null,
       sessionStatus: response?.sessionStatus ?? null,
       endTime: response?.endTime ?? null,

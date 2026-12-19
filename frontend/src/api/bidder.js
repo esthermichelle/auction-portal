@@ -247,7 +247,7 @@ function normalizeListing(listing, index) {
     lotId,
     itemId,
     status: String(listing?.listingStatus ?? listing?.status ?? '').toUpperCase(),
-    lotNumber: listing?.lotNumber ? String(listing.lotNumber) : `Lot #${index + 1}`,
+    lotNumber: listing?.lotNumber ? String(listing.lotNumber) : `Lot #${lotId ?? index + 1}`,
     title: listing?.title ? String(listing.title) : `Listing ${listingId}`,
     category: listing?.category ? String(listing.category) : listing?.lotType ? String(listing.lotType) : 'General',
     condition: listing?.condition ? String(listing.condition) : listing?.listingStatus ? String(listing.listingStatus) : '—',
@@ -304,6 +304,7 @@ export function sessionsMatchFilters(sessions, filters = {}) {
     if (!search) return true;
     const haystack = [
       session.title,
+      ...(session.items ?? []).flatMap(item => [item.title, item.lotNumber]),
       session.authority,
       session.location,
       session.sessionId,

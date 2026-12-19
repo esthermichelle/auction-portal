@@ -138,3 +138,55 @@ describe("AdminDashboardPage", () => {
     ).toBeTruthy();
   });
 });
+
+it('uses managed sessions and seller names in real mode without mock-only actions', async () => {
+  vi.stubEnv('VITE_ADMIN_MOCK','false');
+  const fetcher = vi.fn(async url => ({
+    ok:true, status:200, json:async () => ({data:url.startsWith('/api/users') ?
+      [{userId:'8',username:'seller8'}] : [
+      {sessionId:'9', sellerId:'8',sessionStatus:'CLOSED', listings:[{listingStatus:'DEFAULTED',lotId:'26'}]},
+      {sessionId:'10', sellerId:'8',sessionStatus:'LIVE',listings:[]}
+    ]})
+  }));
+  vi.stubGlobal('fetch',fetcher);
+  try {
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
+    await screen.findAllByText('seller8');
+    fireEvent.click(screen.getByRole('button',{name:/Defaulted listings/}));
+    expect(screen.getByRole('link',{name:'Manage session'}).getAttribute('href')).toBe('/admin/sessions/9');
+    expect(screen.getByText('Lot 26')).toBeTruthy();
+    expect(fetcher.mock.calls.every(([url]) => /^\/api\/(sessions\/manage|users)\?/.test(url))).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('reviews pending and recorded defaults separately using only the existing read APIs', async () => {
+  vi.stubEnv('VITE_ADMIN_MOCK', 'false');
+  const rows = [
+    { lotId: 12, listingStatus: 'PAID' },
+    { lotId: 13, listingStatus: 'AWAITING_FINAL_PAYMENT' },
+    { lotId: 14, listingStatus: 'PENDING_APPROVAL', winDate: new Date().toISOString() },
+    { lotId: 15, listingStatus: 'PENDING_APPROVAL', winDate: new Date(Date.now()-49*3600000).toISOString() },
+    { lotId: 16, listingStatus: 'DEFAULTED' },
+  ];
+  const fetcher = vi.fn(async url => ({
+    ok: true, status: 200, json: async () => ({ data: url.startsWith('/api/users') ? [] :
+      [{ sessionId: '7', sellerId: '9', sessionStatus: 'CLOSED', listings: rows }] })
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', {name:'Escalated Approvals'}));
+    await screen.findByText('Lot 15');
+    expect(screen.queryByText(/Pending winner approvals|All winners awaiting/)).toBeNull();
+    expect(screen.getAllByText(/^Lot /).map(n => n.textContent)).toEqual(['Lot 15','Lot 14']);
+    expect(screen.getByText('Pending for 48+ hours')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name:'Overdue Defaults'}));
+    expect(screen.queryByText(/Recorded defaults|These listings have already/)).toBeNull();
+    expect(screen.getByText('Lot 16')).toBeTruthy();
+    expect(screen.queryByText('Lot 13')).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name:'Sessions'}));
+    expect(screen.getByText('Closed')).toBeTruthy();
+    expect(fetcher.mock.calls.every(([url, opts]) =>
+      /^\/api\/(sessions\/manage|users)\?/.test(url) && opts.method === 'GET')).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+});

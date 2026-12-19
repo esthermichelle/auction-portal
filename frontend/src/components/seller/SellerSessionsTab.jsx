@@ -1,7 +1,7 @@
+import { SessionSummary } from './SessionSummary.jsx';
 import { useState } from 'react';
 import {
   deleteSellerSession,
-  formatDateTime,
   removeLotFromSession,
   submitSellerSession,
 } from '../../api/seller.js';
@@ -11,18 +11,19 @@ import { ConfirmDialog } from '../ConfirmDialog.jsx';
 import { AttachLotModal } from './AttachLotModal.jsx';
 import { SessionFormModal } from './SessionFormModal.jsx';
 
-export function SellerSessionsTab({ sessions = [], search = '', onReload = () => {} }) {
+export function SellerSessionsTab({ lots = [], sessions = [], search = '', onReload = () => {} }) {
   const [status, setStatus] = useState('ALL');
   const [editing, setEditing] = useState(null);
   const [attaching, setAttaching] = useState(null);
   const [pricing, setPricing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [error, setError] = useState('');
+  const names = new Map(lots.map(lot => [String(lot.lotId), lot.items?.map(i => i.description).filter(Boolean).join(', ')]));
   const query = search.toLowerCase();
   const rows = sessions.filter((session) => (
     (status === 'ALL' || session.sessionStatus === status) &&
     (!query || [session.sessionId, session.sessionType, session.sessionStatus,
-      ...session.listings.map((listing) => listing.lotId)]
+      ...session.listings.flatMap((listing) => [listing.lotId, names.get(String(listing.lotId))])]
       .some((value) => String(value).toLowerCase().includes(query)))
   ));
 
@@ -52,20 +53,24 @@ export function SellerSessionsTab({ sessions = [], search = '', onReload = () =>
       {rows.map((session) => (
         <article className="seller-card seller-session-card" key={session.sessionId}>
           <header><h3>Session #{session.sessionId}</h3><span className="seller-status">{session.sessionStatus}</span></header>
-          <p>{session.sessionType.replaceAll('_', ' ')} — Deposit {formatMoney(session.depositAmount)} — {formatDateTime(session.startTime)}</p>
+          <SessionSummary session={session} />
           {session.sessionStatus === 'DRAFT' && session.returnReason ? (
             <p className="seller-notice" role="note"><strong>Returned for changes:</strong> {session.returnReason}</p>
           ) : null}
+          {!session.listings.length ? (
+            <p>{session.sessionStatus === 'DRAFT' ? 'Attach at least one lot to submit this session for approval.' : 'No lots in this session.'}</p>
+          ) : (
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>Listing</th><th>Lot</th><th>Status</th><th>Starting price</th><th>Winning price</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Listing</th><th>Lot</th><th>Status</th><th>Starting price (EGP)</th><th>Min. increase (EGP)</th><th>Winning price (EGP)</th><th>Actions</th></tr></thead>
               <tbody>
                 {session.listings.map((listing) => (
                   <tr key={listing.listingId}>
                     <td>#{listing.listingId}</td>
-                    <td>#{listing.lotId} ({listing.lotType})</td>
+                    <td>{names.get(String(listing.lotId)) && <div>{names.get(String(listing.lotId))}</div>}#{listing.lotId} ({listing.lotType})</td>
                     <td>{listing.listingStatus}</td>
                     <td>{formatMoney(listing.startingPrice)}</td>
+                    <td>{formatMoney(listing.minBidIncrement)}</td>
                     <td>{listing.winningPrice == null ? '—' : formatMoney(listing.winningPrice)}</td>
                     <td>
                       {session.sessionStatus === 'DRAFT' ? <>
@@ -78,6 +83,7 @@ export function SellerSessionsTab({ sessions = [], search = '', onReload = () =>
               </tbody>
             </table>
           </div>
+          )}
           {session.sessionStatus === 'DRAFT' ? (
             <div className="seller-card-actions">
               <button type="button" className="btn btn--outline" onClick={() => setEditing(session)}>Edit settings</button>
@@ -92,7 +98,7 @@ export function SellerSessionsTab({ sessions = [], search = '', onReload = () =>
 
       <SessionFormModal open={Boolean(editing)} session={editing} onClose={() => setEditing(null)} onSaved={onReload} />
       <AttachLotModal open={Boolean(attaching)} session={attaching} onClose={() => setAttaching(null)} onSaved={onReload} />
-      <AttachLotModal open={Boolean(pricing)} session={pricing?.session} listing={pricing?.listing} onClose={() => setPricing(null)} onSaved={onReload} />
+      <AttachLotModal open={Boolean(pricing)} session={pricing?.session} listing={pricing?.listing} listingName={names.get(String(pricing?.listing.lotId))} onClose={() => setPricing(null)} onSaved={onReload} />
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete draft session"

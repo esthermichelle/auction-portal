@@ -44,7 +44,7 @@ export function ReleasePassesTab({
       {passes.map((pass) => {
         const code = pass.verificationCode ?? pass.releasePassCode;
         const itemTitle = pass.itemTitle
-          ?? pass.lot?.items?.map((item) => item.title).filter(Boolean).join(', ')
+          ?? pass.lot?.items?.map((item) => item.description || item.title).filter(Boolean).join(', ')
           ?? pass.lot?.lotType
           ?? `Listing ${pass.listingId}`;
         return (

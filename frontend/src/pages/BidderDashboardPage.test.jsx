@@ -254,7 +254,7 @@ describe('BidderDashboardPage', () => {
     fireEvent.change(screen.getByLabelText(/filter sessions by status/i), { target: { value: 'OPEN' } });
     fireEvent.change(input, { target: { value: 'Customs' } });
     expect(input.value).toBe('Customs');
-    expect(screen.getByText(/filters apply to the currently loaded page/i)).toBeTruthy();
+    expect(screen.getByText(/Search and filter auctions on this page/i)).toBeTruthy();
   });
 
   it('refreshes sessions after a bid using the current filters', async () => {

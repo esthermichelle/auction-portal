@@ -1,3 +1,4 @@
+import { LotGallery } from '../LotPreview.jsx';
 import { formatDate, formatMoney } from '../../utils/format.js';
 import { Link } from 'react-router-dom';
 import { PaginationControls } from './PaginationControls.jsx';
@@ -83,7 +84,7 @@ export function BrowseAuctions({
           <option value="CLOSED">Closed</option>
         </select>
       </div>
-      <p className="table-sub">Search and status filters apply to the currently loaded page.</p>
+      <p className="table-sub">Search and filter auctions on this page.</p>
 
       {loading ? (
         <div className="empty-card bidder-loading">Loading sessions…</div>
@@ -136,11 +137,11 @@ export function BrowseAuctions({
                 <div>
                   <h3 className="session-card__title"><Link to={`/auctions/${session.sessionId}`}>{session.title}</Link></h3>
                   <p className="session-card__sub">
-                    {session.authority} · {session.location}
+                    {[session.authority, session.location].filter(v => v && v !== '—').join(' · ') || session.sessionType?.replaceAll('_', ' ')}
                   </p>
                   <div className="session-card__meta">
                     <span>{formatDate(session.endsAt)}</span>
-                    <span className={statusIndicatorClass(session.status)}>{session.status}</span>
+                    <span className={statusIndicatorClass(session.status)}>{session.statusRaw === 'SUSPENDED' ? 'SUSPENDED' : session.status}</span>
                     {registered ? (
                       <span className="status-indicator status-indicator--registered">Registered</span>
                     ) : (
@@ -152,7 +153,7 @@ export function BrowseAuctions({
                   <span className="deposit-label">Required refundable deposit</span>
                   <span className="deposit-amount">
                     {session.depositRequired != null
-                      ? formatMoney(session.depositRequired)
+                      ? `EGP ${formatMoney(session.depositRequired)}`
                       : '—'}
                   </span>
                   <span className="deposit-label">
@@ -169,25 +170,26 @@ export function BrowseAuctions({
                       <span className="lot-tag">{listing.lotNumber}</span>
                       <span className="lot-category">{listing.category}</span>
                     </div>
+                    <LotGallery photos={listing.photos} src={listing.photo} title={listing.title} />
                     <h4 className="lot-card__title"><Link to={`/listings/${listing.listingId}`}>{listing.title}</Link></h4>
-                    <p className="lot-card__condition">{listing.condition}</p>
+                    <p className="lot-card__condition">{listing.yard ? listing.yard + ' · ' : ''}{session.statusRaw === 'SUSPENDED' ? 'Bidding paused' : listing.condition}</p>
                     <dl className="lot-pricing">
                       <div className="lot-pricing__item lot-pricing__item--lead">
                         <dt>Current highest bid</dt>
                         <dd>
-                          {formatMoney(listing.highestBid)}
+                          {Number(listing.bidCount ?? 0) === 0 ? "No bids yet" : `EGP ${formatMoney(listing.highestBid)}`}
                         </dd>
                       </div>
                       <div className="lot-pricing__item">
                         <dt>Starting price</dt>
                         <dd>
-                          {formatMoney(listing.startingPrice)}
+                          EGP {formatMoney(listing.startingPrice)}
                         </dd>
                       </div>
                       <div className="lot-pricing__item">
                         <dt>Min increment</dt>
                         <dd>
-                          {formatMoney(listing.minBidIncrement)}
+                          EGP {formatMoney(listing.minBidIncrement)}
                         </dd>
                       </div>
                       <div className="lot-pricing__item">
@@ -245,3 +247,5 @@ export function BrowseAuctions({
     </section>
   );
 }
+
+

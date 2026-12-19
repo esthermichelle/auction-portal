@@ -1,10 +1,20 @@
+import { LotPreview, useLotDetails } from '../components/LotPreview.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fetchPublicSessionById } from '../api/auctions.js';
 import { getErrorMessage } from '../api/client.js';
 import { fetchSessionParticipation, getRegistrationEligibility, isDealerTaxCardExpired, registerForSession } from '../api/bidder.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { formatDate, formatMoney } from '../utils/format.js';
+import { formatMoney } from '../utils/format.js';
+
+function formatAuctionDate(value) {
+  if (!value) return "—";
+  return new Date(value).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Africa/Cairo"
+  }) + " (Cairo time)";
+}
 
 export function SessionDetailPage() {
   const { sessionId } = useParams();
@@ -18,6 +28,7 @@ export function SessionDetailPage() {
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const details = useLotDetails((session?.listings ?? []).map(l => l.listingId));
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -97,9 +108,9 @@ export function SessionDetailPage() {
       <h1 id="session-detail-title">Auction session {session.sessionId}</h1>
       <dl className="detail-grid">
         <div><dt>Status</dt><dd>{session.sessionStatus}</dd></div>
-        <div><dt>Starts</dt><dd>{formatDate(session.startTime)}</dd></div>
-        <div><dt>Ends</dt><dd>{formatDate(session.endTime)}</dd></div>
-        <div><dt>Required refundable deposit</dt><dd>{formatMoney(session.depositAmount)}</dd></div>
+        <div><dt>Starts</dt><dd>{formatAuctionDate(session.startTime)}</dd></div>
+        <div><dt>Ends</dt><dd>{formatAuctionDate(session.endTime)}</dd></div>
+        <div><dt>Required refundable deposit</dt><dd>EGP {formatMoney(session.depositAmount)}</dd></div>
       </dl>
       {participationError ? <p className="alert alert--error" role="alert">{participationError}</p> : null}
       {user?.userRole === 'BIDDER' ? (
@@ -124,9 +135,8 @@ export function SessionDetailPage() {
       <div className="lots-grid">
         {(session.listings ?? []).map((listing) => (
           <article className="lot-card" key={listing.listingId}>
-            <h3>Lot {listing.lotId}</h3>
-            <p>{listing.lotType} · {listing.listingStatus}</p>
-            <p>Starting price: {formatMoney(listing.startingPrice)}</p>
+            <LotPreview listing={listing} detail={details[listing.listingId]} status={session.sessionStatus} />
+            <p>Starting price: EGP {formatMoney(listing.startingPrice)}</p>
             <Link className="btn btn--outline" to={`/listings/${listing.listingId}`}>View listing and bid history</Link>
           </article>
         ))}
@@ -134,3 +144,4 @@ export function SessionDetailPage() {
     </section>
   );
 }
+

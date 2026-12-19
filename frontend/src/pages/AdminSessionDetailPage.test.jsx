@@ -113,7 +113,7 @@ beforeEach(() => {
   extendAdminSession.mockResolvedValue({});
   cancelAdminSession.mockResolvedValue({});
   fetchAdminListingReleasePass.mockResolvedValue({ code: 'PASS-22', status: 'ISSUED' });
-  verifyAdminReleasePassCode.mockResolvedValue({ code: 'PASS-22', status: 'VALID' });
+  verifyAdminReleasePassCode.mockResolvedValue({ code: 'PASS-22', status: 'VALID', sessionId: 7, listingId: 22 });
   fetchAdminPaymentReceipt.mockResolvedValue({ paymentId: '91', paymentType: 'DEPOSIT', paymentStatus: 'REFUNDED', amount: '100', transactionReference: 'SIM-91' });
   refundSessionDeposit.mockResolvedValue({});
 });
@@ -275,17 +275,44 @@ describe('AdminSessionDetailPage', () => {
   });
 
   it('inspects listing release passes and verifies a code', async () => {
+    fetchAdminManagedSessionById.mockResolvedValue(session('CLOSED', futureEnd, [listing('PAID')]));
+    fetchAdminListingReleasePass.mockResolvedValue({code:'PASS-22', releaseStatus:'ISSUED', issueDate:futureEnd});
     renderPage();
-    await screen.findAllByText('LIVE');
+    await screen.findAllByText('PAID');
     fireEvent.click(screen.getByRole('button', { name: 'Inspect release pass' }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('PASS-22')).toBeTruthy();
+    expect(within(dialog).getByText('ISSUED')).toBeTruthy();
+    expect(within(dialog).getByText(new Date(futureEnd).toLocaleString())).toBeTruthy();
     expect(fetchAdminListingReleasePass).toHaveBeenCalledWith('22', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     fireEvent.change(screen.getByLabelText('Release pass code'), { target: { value: 'PASS-22' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
     expect(await screen.findByText(/Release pass verified: PASS-22 · VALID/)).toBeTruthy();
     expect(verifyAdminReleasePassCode).toHaveBeenCalledWith('PASS-22');
+  });
+
+  it('flags a pass from another session and clears stale feedback', async () => {
+    verifyAdminReleasePassCode.mockResolvedValueOnce({sessionId: 12, listingId: 24, releaseStatus: 'ISSUED'});
+    renderPage();
+    const input = await screen.findByLabelText('Release pass code');
+    fireEvent.change(input, {target: {value: 'RP-123456789ABC'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Verify code'}));
+    expect(await screen.findByText(/belongs to session #12/)).toBeTruthy();
+    expect(screen.queryByText(/Release pass verified/)).toBeNull();
+    fireEvent.change(input, {target: {value: ''}});
+    expect(screen.queryByText(/belongs to session/)).toBeNull();
+  });
+
+  it('shows nested usernames and formats ledger amounts in EGP', async () => {
+    fetchAdminSessionParticipations.mockResolvedValueOnce({
+      data: [{ bidderId: '10', bidder: { username: 'bidder_defaulted' },
+        refundStatus: 'FORFEITED', payment: { amount: '5000.00' } }],
+      pagination: null,
+    });
+    renderPage();
+    const row = (await screen.findByText('bidder_defaulted')).closest('tr');
+    expect(within(row).getByText('EGP 5,000.00')).toBeTruthy();
   });
 
   it('handles null payments, loads receipts on demand, and discloses eligible-only simulated refunds', async () => {
@@ -304,4 +331,22 @@ describe('AdminSessionDetailPage', () => {
     fireEvent.click(within(refundDialog).getByRole('button', { name: 'Confirm simulated ledger refund' }));
     await waitFor(() => expect(refundSessionDeposit).toHaveBeenCalledWith('7', '2', ''));
   });
+});
+
+it('opens the selected history, refreshes on repeat and respects closed listings', async () => {
+  fetchAdminManagedSessionById.mockResolvedValue(session('CLOSED', futureEnd, [listing('DEFAULTED')]));
+  fetchListingBidHistory.mockResolvedValue({
+    data: [{bidAmount:'112500',bidTimestamp:'2026-12-09T14:00:00Z'}],
+    summary:{bidCount:1,highestBidAmount:'112500',minimumNextBid:'115000'},pagination:null
+  });
+  renderPage();
+  const button = await screen.findByRole('button', {name:'Bid history'});
+  expect(screen.queryByText('Inspect release pass')).toBeNull();
+  fireEvent.click(button);
+  await screen.findByText(new Date('2026-12-09T14:00:00Z').toLocaleString());
+  expect(document.activeElement.id).toBe('bid-history-title');
+  expect(screen.getByText(/· 1 bid$/)).toBeTruthy();
+  expect(screen.queryByText(/Next minimum/)).toBeNull();
+  fireEvent.click(button);
+  await waitFor(() => expect(fetchListingBidHistory).toHaveBeenCalledTimes(2));
 });

@@ -62,6 +62,10 @@ export function AdminReferenceDataPage() {
   }
 
   function switchSection(nextSection) {
+    if (nextSection === section) return;
+    setRecords([]);
+    setPagination(null);
+    setDeleteTarget(null);
     setSection(nextSection);
     setPage(1);
     resetForm();
@@ -128,8 +132,8 @@ export function AdminReferenceDataPage() {
         <div><p className="eyebrow">Admin workspace</p><h1 id="reference-heading">Reference Data</h1></div>
       </header>
       <div className="admin-workspace-nav" role="tablist" aria-label="Reference data types">
-        <button type="button" role="tab" aria-selected={isSites} onClick={() => switchSection('sites')}>Storage Sites</button>
-        <button type="button" role="tab" aria-selected={!isSites} onClick={() => switchSection('bodies')}>Government Bodies</button>
+        <button type="button" role="tab" disabled={saving || deleting} aria-selected={isSites} onClick={() => switchSection('sites')}>Storage Sites</button>
+        <button type="button" role="tab" disabled={saving || deleting} aria-selected={!isSites} onClick={() => switchSection('bodies')}>Government Bodies</button>
       </div>
       <section className="admin-reference-panel">
         <div className="admin-reference-heading">
@@ -156,9 +160,9 @@ export function AdminReferenceDataPage() {
         <div className="table-wrap">
           <table>
             <thead><tr><th>{isSites ? 'Yard name' : 'Government body'}</th><th>{isSites ? 'Location' : 'Contact information'}</th><th>Actions</th></tr></thead>
-            <tbody>
+            <tbody key={section}>
               {records.map((record, index) => (
-                <tr key={`${section}-${isSites ? record.yardId : record.bodyId ?? record.id ?? index}`}>
+                <tr key={`${section}-${isSites ? record.yardId ?? record.id ?? index : record.bodyId ?? record.id ?? index}`}>
                   <td>{isSites ? record.yardName : record.bodyName}</td>
                   <td>{isSites ? record.location : record.contactInformation ?? '—'}</td>
                   <td><div className="admin-actions-cell"><button type="button" className="btn btn--outline btn--sm" onClick={() => editRecord(record)}>Edit</button><button type="button" className="btn btn--danger btn--sm" onClick={() => { setError(''); setDeleteTarget(record); }}>Delete</button></div></td>
