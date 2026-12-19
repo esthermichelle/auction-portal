@@ -9,7 +9,6 @@ import {
   closeSession,
   extendSession,
   fetchAdminUsers,
-  fetchAuditLogs,
   fetchEscalatedApprovals,
   fetchManagedSessions,
   fetchUserById,
@@ -27,7 +26,7 @@ import { SessionsTab } from "../components/admin/SessionsTab.jsx";
 import { EscalationsTab } from "../components/admin/EscalationsTab.jsx";
 import { DefaultsTab } from "../components/admin/DefaultsTab.jsx";
 import { UsersVerificationTab } from "../components/admin/UsersVerificationTab.jsx";
-import { AuditLogsTab } from "../components/admin/AuditLogsTab.jsx";
+import { AuditLogsPage } from "./AuditLogsPage.jsx";
 import "../styles/admin.css";
 
 const TABS = [
@@ -64,12 +63,7 @@ export function AdminDashboardPage() {
   const [usersLoading, setUsersLoading] = useState(true);
   const [usersError, setUsersError] = useState("");
 
-  const [filters, setFilters] = useState({});
-  const [page, setPage] = useState(1);
-  const [logs, setLogs] = useState([]);
-  const [pagination, setPagination] = useState(null);
-  const [auditLoading, setAuditLoading] = useState(true);
-  const [auditError, setAuditError] = useState("");
+
 
   const refresh = useCallback(() => {
     setTick((currentTick) => currentTick + 1);
@@ -175,33 +169,7 @@ export function AdminDashboardPage() {
     return () => controller.abort();
   }, [tick]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setAuditLoading(true);
 
-    fetchAuditLogs(
-      { ...filters, page, limit: 20 },
-      { signal: controller.signal },
-    )
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setLogs(result.data);
-        setPagination(result.pagination);
-        setAuditError("");
-      })
-      .catch((error) => {
-        if (controller.signal.aborted) return;
-        setLogs([]);
-        setPagination(null);
-        setAuditError(getErrorMessage(error, "Could not load audit logs."));
-      })
-      .finally(() => {
-        if (controller.signal.aborted) return;
-        setAuditLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [filters, page, tick]);
 
   function confirm(actionSpec) {
     setActionError("");
@@ -533,17 +501,7 @@ export function AdminDashboardPage() {
           />
         )}
         {tab === "audit" && (
-          <AuditLogsTab
-            logs={logs}
-            pagination={pagination}
-            loading={auditLoading}
-            error={auditError}
-            onApplyFilters={(nextFilters) => {
-              setPage(1);
-              setFilters(nextFilters);
-            }}
-            onPageChange={setPage}
-          />
+          <AuditLogsPage />
         )}
       </div>
 
