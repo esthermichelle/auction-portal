@@ -123,6 +123,20 @@ export async function deleteSessionsByUserId(userId, client = pool) {
   await client.query(`DELETE FROM user_sessions WHERE user_id = $1`, [userId]);
 }
 
+/**
+ * Deletes login sessions that authenticate would already reject (absolute or
+ * idle timeout, same rules as findSessionWithUser). Returns the number removed.
+ */
+export async function deleteExpiredSessions(idleTimeoutMinutes, client = pool) {
+  const { rowCount } = await client.query(
+    `DELETE FROM user_sessions
+     WHERE expires_at <= now()
+        OR last_active_at < now() - make_interval(mins => $1)`,
+    [idleTimeoutMinutes],
+  );
+  return rowCount;
+}
+
 // --- Users & Bidder Profiles ---
 
 /**

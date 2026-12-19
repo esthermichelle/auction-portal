@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
@@ -29,7 +31,44 @@ const envSchema = z.object({
   DOWN_PAYMENT_DUE_DAYS: z.coerce.number().int().positive().default(3),
   FINAL_BALANCE_DUE_DAYS: z.coerce.number().int().positive().default(7),
   TRUST_PROXY: z.string().optional(),
+  JOBS_ENABLED: z.enum(['true', 'false']).optional(),
+  JOBS_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
+  // Where uploaded item photos are stored and the public URL of this API
+  // (photo URLs saved in the DB are built from it).
+  UPLOADS_DIR: z.string().trim().min(1).optional(),
+  PUBLIC_API_URL: z.string().trim().optional(),
 });
+
+const BACKEND_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+function parsePublicApiUrl(rawValue, nodeEnv, port) {
+  if (!rawValue) {
+    if (nodeEnv === 'production') {
+      throw new Error(
+        'Invalid environment configuration: PUBLIC_API_URL is required in production',
+      );
+    }
+    return `http://localhost:${port}`;
+  }
+
+  let url;
+  try {
+    url = new URL(rawValue);
+  } catch {
+    url = null;
+  }
+  if (
+    !url ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      'Invalid environment configuration: PUBLIC_API_URL must be an http(s):// URL without query or hash',
+    );
+  }
+  return url.href.replace(/\/+$/, '');
+}
 
 function parseCorsOrigins(rawValue, nodeEnv) {
   if (!rawValue || rawValue.trim() === '') {
@@ -98,6 +137,10 @@ export function parseEnv(rawEnv) {
     DOWN_PAYMENT_DUE_DAYS,
     FINAL_BALANCE_DUE_DAYS,
     TRUST_PROXY,
+    JOBS_ENABLED,
+    JOBS_INTERVAL_SECONDS,
+    UPLOADS_DIR,
+    PUBLIC_API_URL,
   } = parsed.data;
 
   if (SESSION_IDLE_TIMEOUT_MINUTES > SESSION_ABSOLUTE_TIMEOUT_HOURS * 60) {
@@ -126,6 +169,14 @@ export function parseEnv(rawEnv) {
     downPaymentDueDays: DOWN_PAYMENT_DUE_DAYS,
     finalBalanceDueDays: FINAL_BALANCE_DUE_DAYS,
     trustProxy,
+    // Background jobs default to on, except under NODE_ENV=test.
+    jobsEnabled:
+      JOBS_ENABLED === undefined
+        ? NODE_ENV !== 'test'
+        : JOBS_ENABLED === 'true',
+    jobsIntervalSeconds: JOBS_INTERVAL_SECONDS,
+    uploadsDir: path.resolve(BACKEND_ROOT, UPLOADS_DIR ?? 'uploads'),
+    publicApiUrl: parsePublicApiUrl(PUBLIC_API_URL, NODE_ENV, PORT),
   });
 }
 

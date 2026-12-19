@@ -1,4 +1,4 @@
-import { apiRequest } from './client.js';
+import { apiRequest, getErrorMessage } from './client.js';
 
 export function isSellerMockMode() {
   return Boolean(import.meta.env?.DEV) && import.meta.env.VITE_SELLER_MOCK === 'true';
@@ -69,9 +69,7 @@ export function fromDatetimeLocalValue(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
-export function getErrorMessage(err, fallback = 'Something went wrong. Please try again.') {
-  return !err ? fallback : typeof err === 'string' ? err : err.message || fallback;
-}
+export { getErrorMessage };
 export function isLotCompatibleWithSession(lotType, sessionType) {
   return sessionType === 'SINGLE_VEHICLES' ? lotType === 'SINGLE' : sessionType === 'BULK_AND_SCRAP' && ['BULK', 'SCRAP'].includes(lotType);
 }
@@ -160,23 +158,23 @@ export function normalizeReleasePass(raw) {
   return { ...p, releasePassId: String(p.releasePassId), releasePassCode: String(p.releasePassCode), releaseStatus: String(p.releaseStatus || 'ISSUED').toUpperCase(), listingId: String(p.listingId), winningPrice: num(p.winningPrice), lot: p.lot ? normalizeLot(p.lot) : null };
 }
 
-async function pages(path, base = {}) {
+async function pages(path, base = {}, signal) {
   const result = []; let page = 1; let totalPages = 1;
   while (page <= totalPages && page <= 20) {
     const params = new URLSearchParams({ ...base, page: String(page), limit: '50' });
-    const response = await apiRequest(`${path}?${params}`);
+    const response = await apiRequest(`${path}?${params}`, { signal });
     result.push(...(Array.isArray(response) ? response : response?.data || []));
     totalPages = Number(response?.pagination?.totalPages || 1); page += 1;
   }
   return result;
 }
 const mockCall = async (name, ...args) => (await loadMockApi())[name](...args);
-export async function fetchStorageSites() { return isSellerMockMode() ? mockCall('fetchStorageSites') : pages(ENDPOINTS.storageSites); }
+export async function fetchStorageSites({ signal } = {}) { return isSellerMockMode() ? mockCall('fetchStorageSites') : pages(ENDPOINTS.storageSites, {}, signal); }
 export async function fetchGovernmentBodies() { return isSellerMockMode() ? mockCall('fetchGovernmentBodies') : pages(ENDPOINTS.governmentBodies); }
-export async function fetchSellerLots({ lotType = 'ALL', lotStatus = 'ALL', yardId = '', search = '' } = {}) {
+export async function fetchSellerLots({ lotType = 'ALL', lotStatus = 'ALL', yardId = '', search = '', signal } = {}) {
   if (isSellerMockMode()) return (await mockCall('fetchSellerLots', { lotType, lotStatus, yardId, search })).map(normalizeLot);
   const params = {}; if (lotType !== 'ALL') params.lotType = lotType; if (lotStatus !== 'ALL') params.lotStatus = lotStatus; if (yardId) params.yardId = yardId;
-  const rows = (await pages(ENDPOINTS.lots, params)).map(normalizeLot); const q = search.trim().toLowerCase();
+  const rows = (await pages(ENDPOINTS.lots, params, signal)).map(normalizeLot); const q = search.trim().toLowerCase();
   return q ? rows.filter((l) => [l.lotId, l.lotType, l.storageSite?.yardName, ...l.items.flatMap((i) => [i.description, i.chassisNumber, i.materialType])].some((v) => String(v || '').toLowerCase().includes(q))) : rows;
 }
 export async function createSellerLot(payload) { return normalizeLot(isSellerMockMode() ? await mockCall('createSellerLot', payload) : await apiRequest(ENDPOINTS.lots, { method: 'POST', body: payload })); }
@@ -185,9 +183,19 @@ export async function deleteSellerLot(id) { return isSellerMockMode() ? mockCall
 export async function addItemToSellerLot(id, payload) { return isSellerMockMode() ? mockCall('addItemToSellerLot', id, payload) : apiRequest(ENDPOINTS.lotItems(id), { method: 'POST', body: payload }); }
 export async function updateSellerItem(id, payload) { return isSellerMockMode() ? mockCall('updateSellerItem', id, payload) : apiRequest(ENDPOINTS.itemById(id), { method: 'PATCH', body: payload }); }
 export async function deleteSellerItem(id) { return isSellerMockMode() ? mockCall('deleteSellerItem', id) : apiRequest(ENDPOINTS.itemById(id), { method: 'DELETE' }); }
-export async function fetchManagedSessions({ status = 'ALL', search = '' } = {}) {
+export async function fetchManagedSessions({ status = 'ALL', search = '', signal } = {}) {
   if (isSellerMockMode()) return (await mockCall('fetchManagedSessions', { status, search })).map(normalizeSession);
-  const summaries = await pages(ENDPOINTS.manageSessions); const rows = (await Promise.all(summaries.map((s) => apiRequest(ENDPOINTS.manageSessionById(s.sessionId))))).map(normalizeSession);
+  const summaries = await pages(ENDPOINTS.manageSessions, {}, signal);
+  const draftDetails = await Promise.all(summaries
+    .filter((summary) => summary.sessionStatus === 'DRAFT')
+    .map(async (summary) => [
+      String(summary.sessionId),
+      await apiRequest(ENDPOINTS.manageSessionById(summary.sessionId), { signal }),
+    ]));
+  const detailById = new Map(draftDetails);
+  const rows = summaries.map((summary) => normalizeSession(
+    detailById.get(String(summary.sessionId)) ?? summary,
+  ));
   const q = search.trim().toLowerCase(); return rows.filter((s) => (status === 'ALL' || s.sessionStatus === status) && (!q || [s.sessionId, s.sessionType, s.sessionStatus, ...s.listings.map((l) => l.lotId)].some((x) => String(x).toLowerCase().includes(q))));
 }
 export async function createSellerSession(body) { return normalizeSession(isSellerMockMode() ? await mockCall('createSellerSession', body) : await apiRequest(ENDPOINTS.sessions, { method: 'POST', body })); }
@@ -202,6 +210,18 @@ export async function rejectListingWinner(id) { return isSellerMockMode() ? mock
 export async function fetchListingReleasePass(id) {
   if (isSellerMockMode()) { const result = await mockCall('fetchListingReleasePass', id); return result ? normalizeReleasePass(result) : null; }
   try { return normalizeReleasePass(await apiRequest(ENDPOINTS.listingReleasePass(id))); } catch (error) { if (error?.status === 404) return null; throw error; }
+}
+export async function loadListingReleasePass(id) {
+  try {
+    const pass = await fetchListingReleasePass(id);
+    return pass ? { status: 'loaded', pass } : { status: 'missing' };
+  } catch (error) {
+    if (error?.status === 404) return { status: 'missing' };
+    return {
+      status: 'error',
+      message: getErrorMessage(error, 'Could not verify release pass status.'),
+    };
+  }
 }
 export async function issueListingReleasePass(id) { return normalizeReleasePass(isSellerMockMode() ? await mockCall('issueListingReleasePass', id) : await apiRequest(ENDPOINTS.listingReleasePass(id), { method: 'POST' })); }
 export async function verifyReleasePassCode(code) {

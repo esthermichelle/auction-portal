@@ -3,8 +3,10 @@ import {
   createSellerLot,
   createSellerSession,
   fetchListingReleasePass,
+  fetchManagedSessions,
   isLotCompatibleWithSession,
   issueListingReleasePass,
+  loadListingReleasePass,
   normalizeLot,
   normalizeSession,
   submitSellerSession,
@@ -15,7 +17,14 @@ import {
 import { resetSellerMock as resetState } from './sellerMock.js';
 import { apiRequest } from './client.js';
 
-vi.mock('./client.js', () => ({ apiRequest: vi.fn() }));
+vi.mock('./client.js', () => ({
+  apiRequest: vi.fn(),
+  getErrorMessage: (error, fallback) => {
+    const details = error?.details ?? error?.errors;
+    if (Array.isArray(details)) return details.map((detail) => detail.message).filter(Boolean).join('; ');
+    return error?.message || fallback;
+  },
+}));
 
 describe('seller API helpers', () => {
   beforeEach(() => {
@@ -107,6 +116,48 @@ describe('seller API helpers', () => {
     const failure = Object.assign(new Error('Unavailable'), { status: 503 });
     apiRequest.mockRejectedValueOnce(failure);
     await expect(fetchListingReleasePass('999')).rejects.toBe(failure);
+  });
+
+  it('classifies release pass lookup as loaded, confirmed missing, or error', async () => {
+    vi.stubEnv('VITE_SELLER_MOCK', '');
+    apiRequest.mockResolvedValueOnce({ releasePass: { releasePassId: 1, releasePassCode: 'RP-000000000001', listingId: 10 } });
+    await expect(loadListingReleasePass('10')).resolves.toMatchObject({ status: 'loaded', pass: { listingId: '10' } });
+
+    apiRequest.mockRejectedValueOnce(Object.assign(new Error('Missing'), { status: 404 }));
+    await expect(loadListingReleasePass('11')).resolves.toEqual({ status: 'missing' });
+
+    apiRequest.mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }));
+    await expect(loadListingReleasePass('12')).resolves.toEqual({ status: 'error', message: 'Unavailable' });
+  });
+
+  it('loads detail records only for DRAFT sessions and retains their return reason and listings', async () => {
+    vi.stubEnv('VITE_SELLER_MOCK', '');
+    apiRequest.mockResolvedValueOnce({
+      data: [
+        { sessionId: 'D-1', sessionStatus: 'DRAFT', sessionType: 'SINGLE_VEHICLES', listings: [{ listingId: '1', lotId: '10' }] },
+        { sessionId: 'L-1', sessionStatus: 'LIVE', sessionType: 'SINGLE_VEHICLES', listings: [{ listingId: '2', lotId: '20' }] },
+      ],
+      pagination: { page: 1, limit: 50, totalPages: 1 },
+    });
+    apiRequest.mockResolvedValueOnce({
+      sessionId: 'D-1',
+      sessionStatus: 'DRAFT',
+      sessionType: 'SINGLE_VEHICLES',
+      returnReason: 'Correct the schedule',
+      listings: [{ listingId: '1', lotId: '10' }],
+    });
+
+    const rows = await fetchManagedSessions();
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    expect(apiRequest.mock.calls[1][0]).toBe('/api/sessions/manage/D-1');
+    expect(rows.find((row) => row.sessionId === 'D-1')).toMatchObject({ returnReason: 'Correct the schedule', listings: [{ listingId: '1' }] });
+    expect(rows.find((row) => row.sessionId === 'L-1').listings).toHaveLength(1);
+  });
+
+  it('uses the shared error formatter and preserves backend validation details', async () => {
+    const validation = { details: [{ message: 'Yard name is required.' }, { message: 'Location is required.' }] };
+    const { getErrorMessage } = await import('./seller.js');
+    expect(getErrorMessage(validation)).toBe('Yard name is required.; Location is required.');
   });
 
   it('enforces mock item and listing invariants', async () => {

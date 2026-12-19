@@ -53,6 +53,7 @@ export async function readBidPrice(listingId, bidAmount, client) {
   const { rows } = await client.query(
     `SELECT h.bid_id, h.bidder_id, h.bid_amount,
        COALESCE(h.bid_amount + al.min_bid_increment, al.starting_price)::text AS minimum_next_bid,
+       ($2::numeric(14, 2) + al.min_bid_increment)::text AS minimum_next_bid_after_bid,
        ($2::numeric >= COALESCE(h.bid_amount + al.min_bid_increment, al.starting_price)) AS meets_minimum,
        (al.starting_price > 0 AND al.starting_price <> 'NaN'::numeric
         AND al.min_bid_increment > 0 AND al.min_bid_increment <> 'NaN'::numeric
@@ -71,6 +72,7 @@ export async function readBidPrice(listingId, bidAmount, client) {
     highestBidderId: row.bidder_id,
     highestBidAmount: row.bid_amount,
     minimumNextBid: row.minimum_next_bid,
+    minimumNextBidAfterBid: row.minimum_next_bid_after_bid,
     meetsMinimum: row.meets_minimum,
     validPricing: row.valid_pricing,
   };

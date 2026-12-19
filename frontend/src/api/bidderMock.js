@@ -30,6 +30,9 @@ function buildInitialFixtures() {
     authority: 'General Authority for Government Services (GAGS)',
     location: 'El Katameya Central Depot, New Cairo',
     status: 'OPEN',
+    statusRaw: 'LIVE',
+    startTime: isoDaysFromNow(-1),
+    endTime: isoDaysFromNow(3),
     endsAt: isoDaysFromNow(3),
     depositRequired: 50000,
     allowedBidderTypes: ['INDIVIDUAL', 'DEALER'],
@@ -39,6 +42,7 @@ function buildInitialFixtures() {
       {
         itemId: 'LOT-401',
         listingId: 'LIST-401',
+        status: 'LIVE',
         lotNumber: 'Lot #01',
         title: '2021 Toyota Corolla Sedan (Fleet Maintenance Verified)',
         category: 'Vehicles',
@@ -53,6 +57,7 @@ function buildInitialFixtures() {
       {
         itemId: 'LOT-402',
         listingId: 'LIST-402',
+        status: 'LIVE',
         lotNumber: 'Lot #02',
         title: '2020 Mitsubishi L200 Double Cab 4x4 Pickup',
         category: 'Vehicles',
@@ -71,7 +76,10 @@ function buildInitialFixtures() {
     title: 'Alexandria & Port Said Customs — Commercial Machinery Lots',
     authority: 'Egyptian Customs Authority',
     location: 'Port Said West Storage Yard',
-    status: 'OPEN',
+    status: 'UPCOMING',
+    statusRaw: 'SCHEDULED',
+    startTime: isoDaysFromNow(2),
+    endTime: isoDaysFromNow(6),
     endsAt: isoDaysFromNow(6),
     depositRequired: 100000,
     allowedBidderTypes: ['DEALER', 'INDIVIDUAL'],
@@ -81,6 +89,7 @@ function buildInitialFixtures() {
       {
         itemId: 'LOT-511',
         listingId: 'LIST-511',
+        status: 'LIVE',
         lotNumber: 'Lot #11',
         title: 'Caterpillar 3-Ton Diesel Forklift (Customs Lot #PS-19)',
         category: 'Heavy Equipment',
@@ -95,6 +104,7 @@ function buildInitialFixtures() {
       {
         itemId: 'LOT-512',
         listingId: 'LIST-512',
+        status: 'LIVE',
         lotNumber: 'Lot #12',
         title: 'Perkins 250 kVA Standby Diesel Generator',
         category: 'Industrial',
@@ -114,6 +124,9 @@ function buildInitialFixtures() {
     authority: 'Ministry of Communications & IT',
     location: 'Badr Logistics Warehouse, Cairo',
     status: 'UPCOMING',
+    statusRaw: 'SCHEDULED',
+    startTime: isoDaysFromNow(5),
+    endTime: isoDaysFromNow(11),
     endsAt: isoDaysFromNow(11),
     depositRequired: 15000,
     allowedBidderTypes: ['INDIVIDUAL', 'DEALER'],
@@ -123,6 +136,7 @@ function buildInitialFixtures() {
       {
         itemId: 'LOT-601',
         listingId: 'LIST-601',
+        status: 'PENDING_APPROVAL',
         lotNumber: 'Lot #01',
         title: 'Batch of 40 Dell OptiPlex Workstations (Wiped, Tested)',
         category: 'IT Equipment',
@@ -187,6 +201,7 @@ function buildInitialFixtures() {
     sellerApproval: 'PENDING_APPROVAL',
     paymentStatus: 'PENDING',
     paymentDeadline: isoDaysFromNow(8),
+    installments: [],
   },
   {
     winId: 'WIN-9002',
@@ -201,6 +216,10 @@ function buildInitialFixtures() {
     sellerApproval: 'APPROVED',
     paymentStatus: 'PENDING',
     paymentDeadline: isoDaysFromNow(7),
+    installments: [
+      { paymentId: 'DEMO-PAY-9002-DP', paymentType: 'DOWN_PAYMENT', paymentStatus: 'PENDING', amount: '162000.00', dueDate: isoDaysFromNow(7), transactionReference: null },
+      { paymentId: 'DEMO-PAY-9002-FB', paymentType: 'FINAL_BALANCE', paymentStatus: 'PENDING', amount: '378000.00', dueDate: isoDaysFromNow(30), transactionReference: null },
+    ],
   },
 // Sample release passes (simulated; never presented as real permits).
     ],
@@ -478,36 +497,27 @@ export const mockBidderApi = {
     return clone(state.wins);
   },
 
-  async payForWin(winId, paymentDetails) {
-    const win = state.wins.find((w) => w.winId === winId);
-    if (!win) throw new Error(`Win ${winId} not found.`);
-    if (win.paymentStatus === 'PAID') {
-      throw new Error('This win has already been paid.');
+  async fetchPaymentDetail(paymentId) {
+    const installment = state.wins.flatMap((win) => win.installments || []).find((row) => row.paymentId === paymentId);
+    if (!installment) throw new Error(`Payment ${paymentId} not found.`);
+    return clone(installment);
+  },
+
+  async payInstallment(paymentId) {
+    const installment = state.wins.flatMap((win) => win.installments || []).find((row) => row.paymentId === paymentId);
+    if (!installment) throw new Error(`Payment ${paymentId} not found.`);
+    if (installment.paymentStatus === 'PAID') throw new Error('This installment has already been paid.');
+    installment.paymentStatus = 'PAID';
+    installment.paymentDate = now();
+    installment.transactionReference = `SIM-LEDGER-${paymentId}`;
+    const win = state.wins.find((item) => (item.installments || []).includes(installment));
+    if (win && win.installments.every((row) => row.paymentStatus === 'PAID')) {
+      win.paymentStatus = 'PAID';
+      win.balanceDue = 0;
+      const session = findSession(win.sessionId);
+      await mockBidderApi.createReleasePass({ itemTitle: win.itemTitle, sessionTitle: win.sessionTitle, pickupLocation: session?.location });
     }
-    if (win.sellerApproval !== 'APPROVED') {
-      throw new Error('The seller has not approved this win yet.');
-    }
-    win.sellerApproval = 'APPROVED';
-    win.paymentStatus = 'PAID';
-    win.balanceDue = 0;
-    if (paymentDetails?.channel) {
-      win.paymentChannel = paymentDetails.channel;
-    }
-    if (paymentDetails?.reference) {
-      win.paymentReference = paymentDetails.reference;
-    }
-    const session = findSession(win.sessionId);
-    const hasPass = state.releasePasses.some(
-      (p) => p.itemTitle === win.itemTitle && p.sessionTitle === win.sessionTitle,
-    );
-    if (!hasPass) {
-      await mockBidderApi.createReleasePass({
-        itemTitle: win.itemTitle,
-        sessionTitle: win.sessionTitle,
-        pickupLocation: session?.location || 'Central depot',
-      });
-    }
-    return clone(win);
+    return clone(installment);
   },
 
   async fetchMyReleasePasses() {

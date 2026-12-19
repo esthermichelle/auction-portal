@@ -258,6 +258,54 @@ export async function updateUserStatus(
   });
 }
 
+/**
+ * SYSTEM job (Phase 7): flips one VERIFIED Dealer whose tax card date has
+ * passed (UTC) to EXPIRED and writes EXPIRE_DEALER_TAX_CARD. Locks and
+ * re-checks inside the transaction, so a repeat or concurrent run is a no-op.
+ */
+export async function expireDealerTaxCard(userId) {
+  return withTransaction(async (client) => {
+    // Same lock order as updateBidderVerification: USERS row, then BIDDER.
+    const target = await usersRepository.lockUserById(userId, client);
+    if (!target || target.userRole !== USER_ROLES.BIDDER) {
+      return { expired: false };
+    }
+
+    const bidderState = await usersRepository.findBidderVerificationState(
+      userId,
+      client,
+    );
+    if (
+      bidderState?.bidderType !== BIDDER_TYPES.DEALER ||
+      bidderState.verificationStatus !== VERIFICATION_STATUSES.VERIFIED ||
+      !bidderState.isTaxCardExpired
+    ) {
+      return { expired: false };
+    }
+
+    await usersRepository.updateBidderVerificationStatus(
+      userId,
+      VERIFICATION_STATUSES.EXPIRED,
+      client,
+    );
+
+    await auditService.insertUserAuditLog(
+      {
+        actorType: AUDIT_ACTOR_TYPES.SYSTEM,
+        actionType: USER_AUDIT_ACTIONS.EXPIRE_DEALER_TAX_CARD,
+        adminId: null,
+        actionDescription: `Dealer tax card expired on ${bidderState.taxCardExpiryDate}; verification VERIFIED -> EXPIRED`,
+        targetUserId: userId,
+        previousAccountStatus: null,
+        newAccountStatus: null,
+      },
+      client,
+    );
+
+    return { expired: true, userId };
+  });
+}
+
 export async function updateBidderVerification(
   { userId, verificationStatus, reason },
   actorAdminId,
