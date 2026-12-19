@@ -33,6 +33,15 @@ releasePassesRouter.get(
   controller.getListingReleasePass,
 );
 
+// Same access as the JSON route above, as an Arabic PDF download.
+releasePassesRouter.get(
+  '/listings/:listingId/release-pass/pdf',
+  authenticate,
+  requireRole(USER_ROLES.BIDDER, USER_ROLES.SELLER, USER_ROLES.ADMIN),
+  validateRequest({ params: releasePassListingParamsSchema }),
+  controller.getListingReleasePassPdf,
+);
+
 releasePassesRouter.get(
   '/users/me/release-passes',
   authenticate,

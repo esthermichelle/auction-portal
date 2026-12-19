@@ -9,6 +9,7 @@ import {
 } from '../../utils/common.schema.js';
 import * as listingsRepository from '../listings/listings.repository.js';
 import * as lotsRepository from '../lots/lots.repository.js';
+import { buildReleasePassHtml } from './release-pass.document.js';
 import * as releasePassesRepository from './release-passes.repository.js';
 
 const MAX_CODE_GENERATION_ATTEMPTS = 5;
@@ -198,4 +199,21 @@ export async function verifyReleasePassCode(user, code) {
 
   const lot = await lotsRepository.findLotById(pass.lotId);
   return toPublicReleasePass(pass, lot);
+}
+
+/**
+ * Same access rules as getReleasePassByListing (winner, owning seller,
+ * admin), rendered as an Arabic PDF.
+ */
+export async function getReleasePassPdf(user, listingId, pdfRenderer) {
+  const pass = await getReleasePassByListing(user, listingId);
+  const parties =
+    await releasePassesRepository.findReleasePassParties(listingId);
+  if (!parties) {
+    throw new AppError(404, 'Release pass not found');
+  }
+
+  const html = buildReleasePassHtml({ pass, lot: pass.lot, ...parties });
+  const pdf = await pdfRenderer.render(html);
+  return { pdf, fileName: `release-pass-${pass.releasePassCode}.pdf` };
 }

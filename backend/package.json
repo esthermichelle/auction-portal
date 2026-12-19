@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:unit": "vitest run --project unit",
-    "test:integration": "vitest run --project integration"
+    "test:integration": "vitest run --project integration",
+    "setup:pdf": "puppeteer browsers install chrome-headless-shell"
   },
   "dependencies": {
     "argon2": "^0.45.3",
@@ -30,6 +31,7 @@
     "helmet": "^9.0.0",
     "multer": "^2.5.0",
     "pg": "^8.12.0",
+    "puppeteer": "^26.3.0",
     "ws": "^8.23.3",
     "zod": "^4.6.7"
   },
