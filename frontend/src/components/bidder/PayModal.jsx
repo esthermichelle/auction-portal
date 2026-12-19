@@ -36,18 +36,19 @@ export function PayModal({
       dismissible={!submitting}
       labelledBy="pay-modal-title"
     >
-      <h2 id="pay-modal-title">Pay for win</h2>
+      <h2 id="pay-modal-title">{win.nextPayment ? (win.nextPayment.paymentType === 'DOWN_PAYMENT' ? 'Pay down payment (30%)' : 'Pay final balance (70%)') : 'Pay for win'}</h2>
       <dl className="detail-grid">
         <div>
           <dt>Winning amount</dt>
           <dd>{formatMoney(win.winningBid)}</dd>
         </div>
         <div>
-          <dt>Balance due</dt>
-          <dd>{formatMoney(win.balanceDue)}</dd>
+          <dt>{win.nextPayment ? 'Installment due now' : 'Balance due'}</dt>
+          <dd>{formatMoney(win.nextAmount ?? win.balanceDue)}</dd>
         </div>
       </dl>
       <form onSubmit={handleSubmit}>
+        {isMockMode() ? (<>
         <label>
           Payment channel
           <select
@@ -72,6 +73,9 @@ export function PayModal({
             placeholder={isMockMode() ? 'Simulated reference' : 'Payment reference'}
           />
         </label>
+        </>) : (
+          <p className="table-sub">This payment is simulated. No real money is transferred; the server records the installment and generates its reference.</p>
+        )}
         {error ? (
           <p className="alert alert--error" role="alert">
             {error}

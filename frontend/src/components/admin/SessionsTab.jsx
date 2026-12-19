@@ -48,6 +48,7 @@ export function SessionsTab({
   loading,
   error,
   onActionRequest,
+  allowManualClose = false,
 }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchText, setSearchText] = useState('');
@@ -134,7 +135,7 @@ export function SessionsTab({
                   <td>{formatMoney(session.depositAmount)}</td>
                   <td>
                     <div className="admin-actions-cell">
-                      {getSessionActions(session.status).map((actionName) => {
+                      {getSessionActions(session.status).filter((actionName) => allowManualClose || actionName !== 'CLOSE_SESSION').map((actionName) => {
                         const action = SESSION_ACTIONS[actionName];
                         return (
                           <button

@@ -9,7 +9,26 @@ export function DefaultsTab({
   processing,
   onRefreshPreview,
   onRequestProcess,
+  readOnly = false,
 }) {
+  if (readOnly) {
+    return (
+      <section aria-label="Defaulted listings">
+        <div className="admin-toolbar">
+          <div><h2 className="admin-section-title">Defaulted listings</h2><p className="table-sub">The server enforces overdue payments automatically through background jobs.</p></div>
+          <button type="button" className="btn btn--outline" disabled={loading} onClick={onRefreshPreview}>Refresh</button>
+        </div>
+        {loading ? <div className="empty-card">Loading defaulted listings…</div> : error ? <div className="alert alert--error" role="alert">{error}</div> : !preview.length ? <div className="empty-card">No defaulted listings.</div> : (
+          <div className="table-wrap"><table className="data-table">
+            <thead><tr><th>Listing</th><th>Lot</th><th>Session</th><th>Bidder</th><th>Winning price</th><th>Status</th></tr></thead>
+            <tbody>{preview.map((item) => (
+              <tr key={item.listingId}><td>#{item.listingId}</td><td>{item.lotTitle}</td><td>{item.sessionTitle}</td><td>{item.winnerLabel}</td><td>{formatMoney(item.winningPrice)}</td><td><span className="badge badge--closed">DEFAULTED</span></td></tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </section>
+    );
+  }
   const totalOverdue = preview.reduce(
     (total, payment) => total + Number(payment.amountDue || 0),
     0,

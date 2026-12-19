@@ -52,7 +52,7 @@ export function ReleasePassesTab({ passes, loading, error }) {
             </div>
             <span
               className={`badge ${
-                pass.status === 'ACTIVE' ? 'badge--open' : 'badge--closed'
+                ['ACTIVE', 'ISSUED'].includes(pass.status) ? 'badge--open' : 'badge--closed'
               }`}
             >
               {pass.status}
@@ -76,7 +76,7 @@ export function ReleasePassesTab({ passes, loading, error }) {
               <dd>{pass.sessionTitle}</dd>
             </div>
             <div>
-              <dt>Issuing authority</dt>
+              <dt>{isMockMode() ? 'Issuing authority' : 'Issued by'}</dt>
               <dd>{pass.issuingAuthority}</dd>
             </div>
             <div>
@@ -87,10 +87,12 @@ export function ReleasePassesTab({ passes, loading, error }) {
               <dt>Issue date</dt>
               <dd>{formatDate(pass.issueDate)}</dd>
             </div>
-            <div>
-              <dt>Expiration date</dt>
-              <dd>{formatDate(pass.expirationDate)}</dd>
-            </div>
+            {pass.expirationDate && (
+              <div>
+                <dt>Expiration date</dt>
+                <dd>{formatDate(pass.expirationDate)}</dd>
+              </div>
+            )}
           </dl>
           <footer className="release-pass__footer">
             <span className="table-sub">

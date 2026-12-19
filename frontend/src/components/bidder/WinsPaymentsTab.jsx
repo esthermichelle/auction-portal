@@ -15,11 +15,17 @@ function sellerApprovalLabel(status) {
 }
 
 function winBadgeMeta(win) {
+  if (win.listingStatus === 'DEFAULTED') {
+    return { label: 'Defaulted', className: 'badge badge--closed' };
+  }
   if (win.paymentStatus === 'PAID') {
     return { label: 'Paid', className: 'badge badge--open' };
   }
   if (win.sellerApproval === 'REJECTED') {
     return { label: 'Rejected', className: 'badge badge--closed' };
+  }
+  if (win.nextPayment?.dueDate && Date.parse(win.nextPayment.dueDate) <= Date.now()) {
+    return { label: 'Payment overdue', className: 'badge badge--closed' };
   }
   if (win.sellerApproval === 'APPROVED') {
     return { label: 'Awaiting payment', className: 'badge badge--warning' };
@@ -27,7 +33,7 @@ function winBadgeMeta(win) {
   return { label: 'Pending approval', className: 'badge badge--warning' };
 }
 
-export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
+export function WinsPaymentsTab({ wins, loading, error, onPayRequest, accountActive = true }) {
   if (loading) {
     return <div className="empty-card bidder-loading">Loading wins…</div>;
   }
@@ -45,7 +51,7 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
     <div className="session-list">
       {wins.map((win) => {
         const canPay =
-          win.sellerApproval === 'APPROVED' && win.paymentStatus !== 'PAID';
+          accountActive && (win.canPay ?? (win.sellerApproval === 'APPROVED' && win.paymentStatus !== 'PAID'));
         const badge = winBadgeMeta(win);
         return (
           <article key={win.winId} className="session-card">
@@ -62,12 +68,12 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
                 <dd>{formatMoney(win.winningBid)}</dd>
               </div>
               <div>
-                <dt>Deposit applied</dt>
-                <dd>{formatMoney(win.depositApplied)}</dd>
+                <dt>{win.installments ? 'Deposit' : 'Deposit applied'}</dt>
+                <dd>{win.installments ? 'Separate security hold' : formatMoney(win.depositApplied)}</dd>
               </div>
               <div>
                 <dt>Remaining balance</dt>
-                <dd>{formatMoney(win.balanceDue)}</dd>
+                <dd>{win.installments && win.installments.length === 0 ? '—' : formatMoney(win.balanceDue)}</dd>
               </div>
               <div>
                 <dt>Seller approval</dt>
@@ -78,13 +84,30 @@ export function WinsPaymentsTab({ wins, loading, error, onPayRequest }) {
                 <dd>{formatDate(win.paymentDeadline)}</dd>
               </div>
             </dl>
+            {win.installments?.length > 0 && (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead><tr><th>Installment</th><th>Amount</th><th>Status</th><th>Due date</th></tr></thead>
+                  <tbody>
+                    {win.installments.map((payment) => (
+                      <tr key={payment.paymentId}>
+                        <td>{payment.paymentType === 'DOWN_PAYMENT' ? 'Down payment (30%)' : 'Final balance (70%)'}</td>
+                        <td>{formatMoney(payment.amount)}</td>
+                        <td>{payment.paymentStatus}</td>
+                        <td>{formatDate(payment.dueDate)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {canPay ? (
               <button
                 type="button"
                 className="btn btn--gold"
                 onClick={() => onPayRequest && onPayRequest(win.winId)}
               >
-                Pay Now
+                {win.nextPayment ? (win.nextPayment.paymentType === 'DOWN_PAYMENT' ? 'Pay down payment (30%)' : 'Pay final balance (70%)') : 'Pay Now'}
               </button>
             ) : null}
           </article>

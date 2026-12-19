@@ -1061,3 +1061,42 @@
     flex: 1 1 100%;
   }
 }
+/* Bidder auction listing photos */
+
+.bidder-dashboard .lot-card__photo,
+.bidder-dashboard .lot-card__photo-placeholder {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  box-sizing: border-box;
+  border: 1px solid #ddd8cd;
+  border-radius: 8px;
+  margin: 12px 0;
+  background: #f5f4f0;
+}
+
+.bidder-dashboard .lot-card__photo {
+  display: block;
+  object-fit: contain;
+}
+
+.bidder-dashboard .lot-card__photo-placeholder {
+  display: grid;
+  place-items: center;
+  color: #687482;
+  font-size: 13px;
+}
+
+.bidder-dashboard .lot-card__location {
+  margin: 6px 0;
+  color: #526171;
+  font-size: 13px;
+}
+
+.bidder-dashboard .lot-card__condition {
+  text-transform: capitalize;
+}
+
+.bidder-dashboard .lot-card__title {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}

@@ -81,7 +81,34 @@ export function sessionDisplayStatus(status) {
 
 export function sessionAcceptsRegistrations(status) {
   const value = String(status || '').toUpperCase();
-  return ['SCHEDULED', 'LIVE', 'OPEN', 'UPCOMING'].includes(value);
+
+  return ['SCHEDULED', 'UPCOMING'].includes(value);
+}
+
+export function canRegisterForSession(session) {
+  if (!session || session.registered) {
+    return false;
+  }
+
+  const status = session.statusRaw ?? session.status;
+
+  if (!sessionAcceptsRegistrations(status)) {
+    return false;
+  }
+
+  const now = Date.now();
+  const startTime = session.startsAt ?? session.startTime;
+  const endTime = session.endsAt ?? session.endTime;
+
+  if (startTime && Date.parse(startTime) <= now) {
+    return false;
+  }
+
+  if (endTime && Date.parse(endTime) <= now) {
+    return false;
+  }
+
+  return true;
 }
 
 export function parseTaxCardExpiryUtc(raw) {
@@ -128,7 +155,6 @@ export function evaluateBidderEligibility(user, session) {
 
   const isBidder =
     String(user.userRole || '').toUpperCase() === 'BIDDER';
-
   checks.push({
     key: 'role',
     passed: isBidder,
@@ -193,17 +219,28 @@ export function evaluateBidderEligibility(user, session) {
   const rawStatus = String(
     session?.statusRaw ?? session?.status ?? '',
   ).toUpperCase();
-  const sessionJoinable =
-    !session ||
-    (!NON_JOINABLE_RAW_STATUSES.has(rawStatus) &&
-      sessionAcceptsRegistrations(rawStatus));
   if (session) {
+    const alreadyRegistered = Boolean(session.registered);
+    const sessionActive =
+      ['SCHEDULED', 'UPCOMING', 'LIVE', 'OPEN'].includes(rawStatus) &&
+      !NON_JOINABLE_RAW_STATUSES.has(rawStatus);
+    const hasEnded =
+      Boolean(session.endsAt) &&
+      Date.parse(session.endsAt) <= Date.now();
+    const allowed = alreadyRegistered
+      ? sessionActive && !hasEnded
+      : canRegisterForSession(session);
+
     checks.push({
       key: 'sessionStatus',
-      passed: sessionJoinable,
-      reason: sessionJoinable
-        ? `Session is ${session.status} for registration.`
-        : `Session is ${session.status} and no longer accepting registrations.`,
+      passed: allowed,
+      reason: alreadyRegistered
+        ? allowed
+          ? 'Registration completed successfully.'
+          : 'This session is no longer accepting bids.'
+        : allowed
+          ? 'Session is open for registration.'
+          : 'Registration closes when the auction starts.',
     });
   }
 
@@ -252,7 +289,7 @@ function normalizeListing(listing, index) {
     listingId,
     lotId,
     itemId,
-    lotNumber: listing?.lotNumber ? String(listing.lotNumber) : `Lot #${index + 1}`,
+    lotNumber: listing?.lotNumber ? String(listing.lotNumber) : lotId? `Lot #${lotId}`: '—',
     title: listing?.title ? String(listing.title) : `Listing ${listingId}`,
     category: listing?.category ? String(listing.category) : listing?.lotType ? String(listing.lotType) : 'General',
     condition: listing?.condition ? String(listing.condition) : listing?.listingStatus ? String(listing.listingStatus) : '—',
@@ -272,6 +309,7 @@ export function normalizeSession(raw) {
   if (!raw || typeof raw !== 'object') return null;
 
   const status = raw.status !== undefined ? raw.status : raw.sessionStatus;
+  const startsAt = raw.startsAt ?? raw.startTime ?? null;
   const endsAt = raw.endsAt ?? raw.endTime ?? null;
   const depositRequired =
     raw.depositRequired !== undefined ? raw.depositRequired : raw.depositAmount ?? null;
@@ -290,6 +328,7 @@ export function normalizeSession(raw) {
     sessionType: sessionType ? String(sessionType).toUpperCase() : null,
     status: sessionDisplayStatus(status),
     statusRaw: status ? String(status) : null,
+    startsAt,
     endsAt,
     depositRequired: depositRequired === null || depositRequired === undefined ? null : toNumber(depositRequired),
     allowedBidderTypes: resolveAllowedBidderTypes(raw),
@@ -458,7 +497,83 @@ export async function fetchMyParticipations() {
   );
   return rawList.map(normalizeParticipation).filter(Boolean);
 }
+async function enrichAuctionListings(sessions) {
+  const listings = sessions.flatMap(
+    (session) => session.items || [],
+  );
 
+  const batchSize = 6;
+
+  for (let offset = 0; offset < listings.length; offset += batchSize) {
+    const batch = listings.slice(offset, offset + batchSize);
+    await Promise.all(
+      batch.map(async (listing) => {
+        if (!listing.listingId) return;
+
+        try {
+          const detail = await apiRequest(
+            `/api/listings/${encodeURIComponent(listing.listingId)}`,
+          );
+
+          const lot = detail?.lot;
+
+          if (!lot) return;
+
+          const items = Array.isArray(lot.items)
+            ? lot.items
+            : [];
+
+          const firstItem = items[0];
+
+          const itemWithPhoto = items.find(
+            (item) =>
+              typeof item.photoUrl === 'string' &&
+              /^https?:\/\//i.test(item.photoUrl),
+          );
+
+          listing.lotId = String(lot.lotId);
+          listing.lotNumber = `Lot #${lot.lotId}`;
+
+          listing.category =
+            lot.lotType ?? listing.category;
+
+          listing.title =
+            firstItem?.description ?? listing.title;
+
+          listing.condition =
+            firstItem?.condition ?? listing.condition;
+
+          listing.itemId =
+            firstItem?.itemId != null
+              ? String(firstItem.itemId)
+              : listing.itemId;
+
+          listing.photoUrl =
+            itemWithPhoto?.photoUrl ?? null;
+
+          listing.storageSiteName =
+            lot.storageSite?.yardName ?? null;
+
+          listing.itemCount = items.length;
+
+          if (detail.bidSummary) {
+            listing.highestBid = toNumber(
+              detail.bidSummary.highestBidAmount,
+            );
+
+            listing.bidCount = toNumber(
+              detail.bidSummary.bidCount,
+            );
+          }
+        } catch {
+          // Keep the listing visible if details cannot be loaded.
+        }
+      }),
+    );
+  }
+
+  return sessions;
+}
 export async function fetchAuctionSessions(filters = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
@@ -497,7 +612,8 @@ export async function fetchAuctionSessions(filters = {}) {
   } catch {
     // Registration state is best-effort enrichment of the session list.
   }
-  return sessionsMatchFilters(sessions, filters);
+  const filteredSessions = sessionsMatchFilters(sessions,filters,);
+  return enrichAuctionListings(filteredSessions);
 }
 
 export async function fetchSessionParticipation(sessionId) {
@@ -542,12 +658,68 @@ export async function placeBid(sessionId, listingId, amount, user, options = {})
   );
 }
 
+function normalizeWonListing(raw) {
+  const listingId = toId(raw.listingId);
+  const listingStatus = raw.listingStatus;
+  const installments = Array.isArray(raw.installments) ? raw.installments : [];
+  const nextType = listingStatus === 'AWAITING_DOWN_PAYMENT'
+    ? 'DOWN_PAYMENT'
+    : listingStatus === 'AWAITING_FINAL_PAYMENT'
+      ? 'FINAL_BALANCE'
+      : null;
+  const nextPayment = installments.find((p) =>
+    p.paymentType === nextType && p.paymentStatus === 'PENDING'
+  ) ?? null;
+  const canPay = Boolean(
+    nextPayment?.paymentId &&
+    (!nextPayment.dueDate || Date.parse(nextPayment.dueDate) > Date.now())
+  );
+  return {
+    winId: listingId,
+    listingId,
+    itemTitle: `Lot #${raw.lotId} (${raw.lotType})`,
+    sessionTitle: `Auction session ${raw.sessionId}`,
+    winningBid: toNumber(raw.winningPrice),
+    sellerApproval: raw.approvalStatus === 'PENDING' ? 'PENDING_APPROVAL' : raw.approvalStatus,
+    paymentStatus: listingStatus === 'PAID' ? 'PAID' : nextPayment?.paymentStatus ?? listingStatus,
+    listingStatus,
+    installments,
+    nextPayment,
+    canPay,
+    balanceDue: installments.filter((p) => p.paymentStatus === 'PENDING')
+      .reduce((total, p) => total + toNumber(p.amount), 0),
+    paymentDeadline: nextPayment?.dueDate ?? null,
+    nextAmount: nextPayment ? toNumber(nextPayment.amount) : null,
+  };
+}
+
+function extractRows(body) {
+  return Array.isArray(body?.data) ? body.data : Array.isArray(body?.items) ? body.items : [];
+}
+
+async function enrichSettlementDetails(rows, apply) {
+  for (let offset = 0; offset < rows.length; offset += 6) {
+    await Promise.all(rows.slice(offset, offset + 6).map(async (row) => {
+      try {
+        const detail = await apiRequest(`/api/listings/${encodeURIComponent(row.listingId)}`);
+        apply(row, detail?.lot);
+      } catch {
+        // Keep the genuine lot ID and settlement record when lot details fail.
+      }
+    }));
+  }
+  return rows;
+}
+
 export async function fetchMyWins() {
   if (isMockMode()) {
     const mock = await loadMockApi();
     return mock.fetchMyWins();
   }
-  throw notImplemented('GET /api/bidder/wins');
+  const rows = await fetchAllPages('/api/users/me/wins', extractRows);
+  return enrichSettlementDetails(rows.map(normalizeWonListing), (win, lot) => {
+    win.itemTitle = lot?.items?.[0]?.description ?? win.itemTitle;
+  });
 }
 
 export async function payForWin(winId, paymentDetails) {
@@ -555,7 +727,10 @@ export async function payForWin(winId, paymentDetails) {
     const mock = await loadMockApi();
     return mock.payForWin(winId, paymentDetails);
   }
-  throw notImplemented('POST /api/payments');
+  if (!winId) throw new Error('No pending installment is available.');
+  return apiRequest(`/api/payments/${encodeURIComponent(winId)}/pay`, {
+    method: 'POST',
+  });
 }
 
 export async function fetchMyReleasePasses() {
@@ -563,7 +738,23 @@ export async function fetchMyReleasePasses() {
     const mock = await loadMockApi();
     return mock.fetchMyReleasePasses();
   }
-  throw notImplemented('GET /api/release-passes');
+  const rows = await fetchAllPages('/api/users/me/release-passes', extractRows);
+  const passes = rows.map((raw) => ({
+    listingId: toId(raw.listingId),
+    passNumber: toId(raw.releasePassId),
+    verificationCode: raw.releasePassCode,
+    itemTitle: `Lot #${raw.lotId} (${raw.lotType})`,
+    sessionTitle: `Auction session ${raw.sessionId}`,
+    issuingAuthority: `Seller #${raw.sellerId}`,
+    pickupLocation: '—',
+    issueDate: raw.issueDate,
+    status: raw.releaseStatus,
+  }));
+  return enrichSettlementDetails(passes, (pass, lot) => {
+    pass.itemTitle = lot?.items?.[0]?.description ?? pass.itemTitle;
+    pass.pickupLocation = [lot?.storageSite?.yardName, lot?.storageSite?.location]
+      .filter(Boolean).join(' — ') || pass.pickupLocation;
+  });
 }
 
 export async function fetchMyDeposits() {
@@ -571,5 +762,13 @@ export async function fetchMyDeposits() {
     const mock = await loadMockApi();
     return mock.fetchMyDeposits();
   }
-  throw notImplemented('GET /api/deposits');
+  const rows = await fetchAllPages('/api/users/me/participations', extractRows);
+  return rows.filter((row) => row.payment?.paymentId != null).map((row) => ({
+    depositId: toId(row.payment.paymentId),
+    sessionId: toId(row.registration.sessionId),
+    reference: row.payment.transactionReference ?? '—',
+    amount: toNumber(row.payment.amount),
+    status: row.registration.refundStatus,
+    lastUpdated: row.payment.paymentDate ?? row.registration.registerDate,
+  }));
 }

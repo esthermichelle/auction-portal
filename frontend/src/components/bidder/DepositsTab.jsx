@@ -62,7 +62,7 @@ export function DepositsTab({ deposits, loading, error }) {
               <th>Reference</th>
               <th className="num">Amount</th>
               <th>Status</th>
-              <th>Last updated</th>
+              <th>Deposit date</th>
             </tr>
           </thead>
           <tbody>

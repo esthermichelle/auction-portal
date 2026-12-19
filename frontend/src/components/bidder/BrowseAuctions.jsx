@@ -1,4 +1,46 @@
+import { useState } from 'react';
 import { formatDate, formatMoney } from '../../utils/format.js';
+
+function ListingPhoto({ photoUrl, title }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!photoUrl || failed) {
+    return null;
+  }
+
+  try {
+    const url = new URL(photoUrl);
+
+    const placeholderHosts = [
+      'placehold.co',
+      'placehold.it',
+      'placeholder.com',
+      'via.placeholder.com',
+      'dummyimage.com',
+      'placeholders.dev',
+    ];
+
+    if (
+      placeholderHosts.includes(url.hostname) ||
+      !['http:', 'https:'].includes(url.protocol)
+    ) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
+  return (
+    <img
+      className="lot-card__photo"
+      src={photoUrl}
+      alt={title}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 function statusIndicatorClass(status) {
   if (status === 'OPEN') return 'status-indicator status-indicator--open';
@@ -152,7 +194,14 @@ export function BrowseAuctions({
                       <span className="lot-tag">{listing.lotNumber}</span>
                       <span className="lot-category">{listing.category}</span>
                     </div>
+                    <ListingPhoto key={listing.photoUrl} photoUrl={listing.photoUrl} title={listing.title}/>
                     <h4 className="lot-card__title">{listing.title}</h4>
+                    {listing.storageSiteName && (<p className="lot-card__location">{listing.storageSiteName}</p>)}
+
+                    {listing.itemCount > 1 && (
+                      <p className="lot-card__location">{listing.itemCount} items in this lot</p>
+                    )}
+
                     <p className="lot-card__condition">{listing.condition}</p>
                     <dl className="lot-pricing">
                       <div className="lot-pricing__item lot-pricing__item--lead">

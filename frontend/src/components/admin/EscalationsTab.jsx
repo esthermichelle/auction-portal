@@ -14,9 +14,10 @@ export function EscalationsTab({
   error,
   onApproveWin,
   onRejectWin,
+  readOnly = false,
 }) {
   if (loading)
-    return <div className="empty-card">Loading escalated approvals…</div>;
+    return <div className="empty-card">Loading winner approvals…</div>;
   if (error)
     return (
       <div className="alert alert--error" role="alert">
@@ -25,7 +26,7 @@ export function EscalationsTab({
     );
   if (!escalations.length)
     return (
-      <div className="empty-card">No escalated winner approvals pending.</div>
+      <div className="empty-card">{readOnly ? 'No winner approvals pending.' : 'No escalated winner approvals pending.'}</div>
     );
 
   return (
@@ -61,13 +62,15 @@ export function EscalationsTab({
               <dd>{formatMoney(escalation.startingPrice)}</dd>
             </div>
             <div>
-              <dt>Escalated</dt>
+              <dt>{readOnly ? 'Win date' : 'Escalated'}</dt>
               <dd>{formatDate(escalation.escalatedAt)}</dd>
             </div>
-            <div>
-              <dt>Reason</dt>
-              <dd>{escalation.escalationReason || '—'}</dd>
-            </div>
+            {!readOnly && (
+              <div>
+                <dt>Reason</dt>
+                <dd>{escalation.escalationReason || '—'}</dd>
+              </div>
+            )}
             {escalation.approvalStatus !== 'PENDING' && (
               <>
                 <div>
@@ -81,7 +84,7 @@ export function EscalationsTab({
               </>
             )}
           </dl>
-          {escalation.approvalStatus === 'PENDING' && (
+          {!readOnly && escalation.approvalStatus === 'PENDING' && (
             <div className="admin-actions-cell">
               <button
                 type="button"

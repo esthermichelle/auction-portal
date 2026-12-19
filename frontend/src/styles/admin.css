@@ -100,3 +100,86 @@
   font-size: 0.8rem;
   overflow-x: auto;
 }
+/* Create Seller Form */
+
+.admin-dashboard .create-seller-form {
+  padding: 20px;
+  margin-bottom: 20px;
+}
+
+.create-seller-form h3 {
+  margin: 0 0 16px;
+  font-size: 18px;
+}
+
+.create-seller-form .seller-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+
+.create-seller-form .seller-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.create-seller-form .seller-form-input,
+.create-seller-form .seller-form-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  flex: none;
+  padding: 8px 10px;
+  border: 1px solid #cbd5df;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #172b3e;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.create-seller-form .seller-form-input {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+}
+
+.create-seller-form .seller-form-textarea {
+  height: 64px;
+  min-height: 64px;
+  resize: vertical;
+}
+
+.create-seller-form .seller-form-input:focus,
+.create-seller-form .seller-form-textarea:focus {
+  outline: 2px solid #173a5a;
+  outline-offset: 1px;
+}
+
+.create-seller-form .seller-form-full {
+  grid-column: 1 / -1;
+}
+
+.create-seller-form .seller-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+@media (max-width: 1000px) {
+  .create-seller-form .seller-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .create-seller-form .seller-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

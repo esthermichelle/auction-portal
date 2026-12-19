@@ -87,3 +87,20 @@
   body:has(.seller-dashboard) .seller-pass.is-print-target { position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 100%; box-shadow: none; break-inside: avoid; }
   .seller-dashboard .no-print,.seller-hero,.seller-kpis,.seller-tabs,.seller-search,.seller-demo-banner { display: none !important; }
 }
+/* Seller modal scrolling */
+
+.seller-dashboard .modal-backdrop {
+  box-sizing: border-box;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.seller-dashboard .modal-backdrop .modal-card {
+  box-sizing: border-box;
+  min-height: 0;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

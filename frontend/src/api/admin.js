@@ -230,9 +230,48 @@ export const cancelSession = (sessionId, reason) =>
   isAdminMockMode()
     ? mock().then((api) => api.cancelSession(sessionId, reason))
     : sessionAction('cancelSession', sessionId, { reason });
+async function fetchAllAdminRows(path) {
+  const rows = [];
+  for (let page = 1; ; page += 1) {
+    const separator = path.includes('?') ? '&' : '?';
+    const result = await apiRequest(`${path}${separator}page=${page}&limit=100`);
+    rows.push(...(result?.data ?? result?.items ?? []));
+    if (!result?.pagination?.hasNextPage) return rows;
+  }
+}
+
+async function fetchListingsForAdmin(status) {
+  const sessions = await fetchAllAdminRows('/api/sessions/manage');
+  return sessions.flatMap((session) =>
+    (session.listings ?? []).filter((listing) => listing.listingStatus === status)
+      .map((listing) => ({
+        ...listing,
+        listingId: String(listing.listingId),
+        sessionId: String(session.sessionId),
+        sessionTitle: `Session #${session.sessionId}`,
+        lotTitle: `Lot #${listing.lotId} (${listing.lotType})`,
+        sellerName: `Seller #${session.sellerId}`,
+        winnerLabel: listing.winnerBidderId ? `Bidder #${listing.winnerBidderId}` : '—',
+        approvalStatus: listing.approvalStatus,
+        escalatedAt: listing.winDate,
+      })),
+  );
+}
+
+export async function fetchSessionDeposits(sessionId) {
+  return fetchAllAdminRows(`/api/sessions/${encodeURIComponent(sessionId)}/participations`);
+}
+
+export async function refundSessionDeposit(sessionId, bidderId, reason) {
+  return apiRequest(`/api/sessions/${encodeURIComponent(sessionId)}/participations/${encodeURIComponent(bidderId)}/refund`, {
+    method: 'POST',
+    body: reason ? { reason } : {},
+  });
+}
+
 export async function fetchEscalatedApprovals() {
   if (isAdminMockMode()) return (await mock()).fetchEscalatedApprovals();
-  throw missing('GET /api/admin/escalated-approvals');
+  return fetchListingsForAdmin('PENDING_APPROVAL');
 }
 export async function adminApproveWin(listingId, reason = '') {
   if (isAdminMockMode())
@@ -248,7 +287,7 @@ export async function adminRejectWin(listingId, reason = '') {
 }
 export async function previewOverdueDefaults() {
   if (isAdminMockMode()) return (await mock()).previewOverdueDefaults();
-  throw missing('GET /api/payments/overdue-defaults/preview');
+  return fetchListingsForAdmin('DEFAULTED');
 }
 export async function processOverdueDefaults() {
   if (isAdminMockMode()) return (await mock()).processOverdueDefaults();
@@ -328,4 +367,14 @@ export async function fetchAuditLogById(logId, { signal } = {}) {
     },
   );
   return normalizeAuditLog(response?.auditLog ?? response);
+}
+export async function createSellerAccount(payload) {
+  if (isAdminMockMode()) {
+    throw new Error("Seller creation requires live API mode.");
+  }
+
+  return apiRequest("/api/users/sellers", {
+    method: "POST",
+    body: payload,
+  });
 }
