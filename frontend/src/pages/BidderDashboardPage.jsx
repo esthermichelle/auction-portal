@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage } from '../api/client.js';
 import {
   DEMO_MODE_BANNER,
+  canRegisterForSession,
   evaluateBidderEligibility,
   fetchAuctionSessions,
   fetchMyDeposits,
@@ -56,27 +57,11 @@ export function BidderDashboardPage() {
   // Tab and modal state.
   const [activeTab, setActiveTab] = useState('browse');
 
-  // In live mode only fetch a secondary tab's data after it has been visited;
-  // the backend does not implement those endpoints yet.
+  // Fetch settlement data on load so the dashboard totals are current.
   const mockMode = isMockMode();
-  const [visitedTabs, setVisitedTabs] = useState(() => new Set(['browse']));
-
-  useEffect(() => {
-    setVisitedTabs(new Set(['browse']));
-  }, [user?.userId]);
-
-  useEffect(() => {
-    setVisitedTabs((prev) => {
-      if (prev.has(activeTab)) return prev;
-      const next = new Set(prev);
-      next.add(activeTab);
-      return next;
-    });
-  }, [activeTab]);
-
-  const loadWins = mockMode || visitedTabs.has('wins');
-  const loadPasses = mockMode || visitedTabs.has('passes');
-  const loadDeposits = mockMode || visitedTabs.has('deposits');
+  const loadWins = true;
+  const loadPasses = true;
+  const loadDeposits = true;
 
   const [registrationSessionId, setRegistrationSessionId] = useState(null);
   const [registrationSubmitting, setRegistrationSubmitting] = useState(false);
@@ -127,8 +112,8 @@ export function BidderDashboardPage() {
     };
   }, [search, statusFilter, user?.userId, refreshTick]);
 
-  // Load wins, release passes and deposits independently so a missing
-  // backend endpoint only affects its own section. Each effect is keyed
+  // Load wins, release passes and deposits independently so a failed
+  // request only affects its own section. Each effect is keyed
   // to the signed-in user and invalidates stale responses on change.
   useEffect(() => {
     if (!loadWins) {
@@ -248,10 +233,10 @@ export function BidderDashboardPage() {
   // Only seller-approved unpaid wins are actually payable now; pending
   // approvals are not counted as immediately due.
   const paymentsDue = wins.filter(
-    (win) => win.sellerApproval === 'APPROVED' && win.paymentStatus !== 'PAID',
+    (win) => mockMode ? win.sellerApproval === 'APPROVED' && win.paymentStatus !== 'PAID' : win.canPay,
   );
   const paymentsDueTotal = paymentsDue.reduce(
-    (sum, win) => sum + Number(win.balanceDue || 0),
+    (sum, win) => sum + Number((mockMode ? win.balanceDue : win.nextAmount) || 0),
     0,
   );
 
@@ -280,6 +265,11 @@ export function BidderDashboardPage() {
 
   async function handleRegistrationConfirm() {
     if (!registrationTarget || !user) return;
+        if (!canRegisterForSession(registrationTarget)) {
+          setRegistrationError('This session is no longer accepting registrations.');
+          triggerRefresh();
+        return;
+    }
     setRegistrationSubmitting(true);
     setRegistrationError('');
     try {
@@ -346,10 +336,14 @@ export function BidderDashboardPage() {
 
   async function handlePaySubmit(details) {
     if (!payTarget || !user) return;
+    if (!mockMode && (user.accountStatus !== 'ACTIVE' || !payTarget.canPay)) {
+      setPayError('This installment cannot be paid.');
+      return;
+    }
     setPaySubmitting(true);
     setPayError('');
     try {
-      await payForWin(payTarget.winId, details);
+      await payForWin(mockMode ? payTarget.winId : payTarget.nextPayment?.paymentId, details);
       setPayRequest(null);
       triggerRefresh();
     } catch (err) {
@@ -540,6 +534,7 @@ export function BidderDashboardPage() {
             wins={wins}
             loading={winsLoading}
             error={winsError}
+            accountActive={user?.accountStatus === 'ACTIVE'}
             onPayRequest={(winId) => {
               setPayError('');
               setPayRequest({ winId });

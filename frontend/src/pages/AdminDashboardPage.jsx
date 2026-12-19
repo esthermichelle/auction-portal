@@ -7,10 +7,12 @@ import {
   approveSession,
   cancelSession,
   closeSession,
+  createSellerAccount,
   extendSession,
   fetchAdminUsers,
   fetchEscalatedApprovals,
   fetchManagedSessions,
+  refundSessionDeposit,
   fetchUserById,
   isAdminMockMode,
   previewOverdueDefaults,
@@ -25,6 +27,7 @@ import { ConfirmActionModal } from "../components/admin/ConfirmActionModal.jsx";
 import { SessionsTab } from "../components/admin/SessionsTab.jsx";
 import { EscalationsTab } from "../components/admin/EscalationsTab.jsx";
 import { DefaultsTab } from "../components/admin/DefaultsTab.jsx";
+import { DepositRefundsTab } from "../components/admin/DepositRefundsTab.jsx";
 import { UsersVerificationTab } from "../components/admin/UsersVerificationTab.jsx";
 import { AuditLogsPage } from "./AuditLogsPage.jsx";
 import "../styles/admin.css";
@@ -33,6 +36,7 @@ const TABS = [
   ["sessions", "Sessions & Closing"],
   ["escalations", "Escalated Approvals"],
   ["defaults", "Overdue Defaults"],
+  ["refunds", "Deposit Refunds"],
   ["users", "Users & Verification"],
   ["audit", "Audit Logs"],
 ];
@@ -325,7 +329,13 @@ export function AdminDashboardPage() {
       },
     });
   }
+  async function handleCreateSeller(payload) {
+    await createSellerAccount(payload);
 
+    setBanner(`Seller account created: ${payload.email}`);
+
+    refresh();
+  }
   function decideVerification(user, verificationStatus) {
     const isRejected = verificationStatus === "REJECTED";
 
@@ -376,15 +386,15 @@ export function AdminDashboardPage() {
       isWarning: false,
     },
     {
-      label: "Escalated approvals",
+      label: isAdminMockMode() ? "Escalated approvals" : "Pending winner approvals",
       value: escalationsError ? "—" : pendingEscalationCount,
-      description: "awaiting admin decision",
+      description: isAdminMockMode() ? "awaiting admin decision" : "awaiting seller decision",
       isWarning: pendingEscalationCount > 0,
     },
     {
-      label: "Overdue defaults",
+      label: isAdminMockMode() ? "Overdue defaults" : "Defaulted listings",
       value: defaultsError ? "—" : defaults.length,
-      description: "ready to process",
+      description: isAdminMockMode() ? "ready to process" : "processed by background jobs",
       isWarning: defaults.length > 0,
     },
     {
@@ -406,7 +416,7 @@ export function AdminDashboardPage() {
         <div>
           <h1 className="bidder-hero__title">Admin Dashboard</h1>
           <p className="bidder-hero__subtitle">
-            Auction closing, escalated winner approvals, overdue defaults,
+            Auction sessions, winner approvals, deposit refunds,
             account governance and audit logs
           </p>
         </div>
@@ -445,7 +455,7 @@ export function AdminDashboardPage() {
         role="tablist"
         aria-label="Admin dashboard sections"
       >
-        {TABS.map(([tabId, label]) => (
+        {TABS.filter(([tabId]) => tabId !== "refunds" || !isAdminMockMode()).map(([tabId, label]) => (
           <button
             key={tabId}
             type="button"
@@ -455,7 +465,7 @@ export function AdminDashboardPage() {
             className={`bidder-tab ${tab === tabId ? "is-active" : ""}`}
             onClick={() => setTab(tabId)}
           >
-            {label}
+            {!isAdminMockMode() && tabId === "escalations" ? "Winner Approvals" : !isAdminMockMode() && tabId === "defaults" ? "Defaulted Listings" : label}
           </button>
         ))}
       </nav>
@@ -467,6 +477,7 @@ export function AdminDashboardPage() {
             loading={sessionsLoading}
             error={sessionsError}
             onActionRequest={sessionAction}
+            allowManualClose={isAdminMockMode()}
           />
         )}
         {tab === "escalations" && (
@@ -474,6 +485,7 @@ export function AdminDashboardPage() {
             escalations={escalations}
             loading={escalationsLoading}
             error={escalationsError}
+            readOnly={!isAdminMockMode()}
             onApproveWin={(escalation) => decideWinner(escalation, true)}
             onRejectWin={(escalation) => decideWinner(escalation, false)}
           />
@@ -487,6 +499,23 @@ export function AdminDashboardPage() {
             processing={processing}
             onRefreshPreview={refresh}
             onRequestProcess={requestDefaultProcessing}
+            readOnly={!isAdminMockMode()}
+          />
+        )}
+        {tab === "refunds" && !isAdminMockMode() && (
+          <DepositRefundsTab
+            sessions={sessions}
+            refreshTick={tick}
+            onRefund={(row) => confirm({
+              title: `Refund deposit for bidder #${row.bidderId}?`,
+              description: `Session #${row.sessionId}. This records the eligible deposit as refunded.`,
+              confirmLabel: "Refund deposit",
+              showReason: true,
+              execute: async ({ reason }) => {
+                await refundSessionDeposit(row.sessionId, row.bidderId, reason);
+                return `Deposit for bidder #${row.bidderId} refunded.`;
+              },
+            })}
           />
         )}
         {tab === "users" && (
@@ -498,6 +527,7 @@ export function AdminDashboardPage() {
             onLookupUser={fetchUserById}
             onVerificationDecision={decideVerification}
             onStatusChange={changeUserStatus}
+            onCreateSeller={isAdminMockMode() ? undefined : handleCreateSeller}
           />
         )}
         {tab === "audit" && (
