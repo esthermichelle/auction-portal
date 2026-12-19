@@ -5,6 +5,10 @@ import { AppError } from '../errors/AppError.js';
 function launchHeadlessShell() {
   return puppeteer.launch({
     headless: 'shell',
+    // server.js owns graceful shutdown and closes the browser after HTTP drains.
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
     args: ['--disable-gpu', '--no-first-run', '--font-render-hinting=none'],
   });
 }
@@ -32,22 +36,27 @@ export function createPdfRenderer({
 
   function getBrowser() {
     if (!browserPromise) {
-      browserPromise = Promise.resolve()
+      const pending = Promise.resolve()
         .then(launch)
         .then((browser) => {
           browser.on('disconnected', () => {
-            browserPromise = null;
+            if (browserPromise === pending) {
+              browserPromise = null;
+            }
           });
           return browser;
         })
         .catch((err) => {
-          browserPromise = null;
+          if (browserPromise === pending) {
+            browserPromise = null;
+          }
           logger.error(
             '[pdf] could not start headless Chrome (run `npm run setup:pdf` in backend/):',
             err,
           );
           throw new AppError(503, 'PDF generation is not available right now');
         });
+      browserPromise = pending;
     }
     return browserPromise;
   }
@@ -80,8 +89,12 @@ export function createPdfRenderer({
       await page.setJavaScriptEnabled(false);
       await page.setRequestInterception(true);
       page.on('request', (request) => {
-        if (request.url().startsWith('data:')) request.continue();
-        else request.abort();
+        const action = request.url().startsWith('data:')
+          ? request.continue()
+          : request.abort();
+        // Page close or timeout can race with request interception; swallow
+        // rejections so they cannot trigger server.js unhandledRejection exit.
+        void Promise.resolve(action).catch(() => {});
       });
       await page.setContent(html, { waitUntil: 'load', timeout: timeoutMs });
       const pdf = await page.pdf({

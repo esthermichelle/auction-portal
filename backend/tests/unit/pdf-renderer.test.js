@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import puppeteer from 'puppeteer';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createPdfRenderer } from '../../src/pdf/pdf-renderer.js';
@@ -167,5 +168,90 @@ describe('createPdfRenderer', () => {
     await renderer.close();
 
     expect(browser.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables Puppeteer process signal handlers so server.js owns shutdown', async () => {
+    const launchSpy = vi
+      .spyOn(puppeteer, 'launch')
+      .mockResolvedValueOnce(fakeBrowser());
+    try {
+      const renderer = createPdfRenderer({ logger: quiet });
+      await renderer.render('<p></p>');
+
+      expect(launchSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          headless: 'shell',
+          handleSIGINT: false,
+          handleSIGTERM: false,
+          handleSIGHUP: false,
+        }),
+      );
+    } finally {
+      launchSpy.mockRestore();
+    }
+  });
+
+  it('swallows rejections from request.continue() and request.abort()', async () => {
+    const browser = fakeBrowser();
+    const renderer = createPdfRenderer({
+      launch: async () => browser,
+      logger: quiet,
+    });
+    await renderer.render('<p></p>');
+    const page = browser.pages[0];
+
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    // Plain functions (not vi.fn) because Vitest spies attach their own handler
+    // to returned promises to track settledResults, which would hide unhandled rejections.
+    let continued = 0;
+    let aborted = 0;
+    try {
+      page.emit('request', {
+        url: () => 'data:font/ttf;base64,AAEA',
+        continue: () => {
+          continued += 1;
+          return Promise.reject(new Error('Target closed'));
+        },
+        abort: () => {},
+      });
+      page.emit('request', {
+        url: () => 'https://evil.example/x.png',
+        continue: () => {},
+        abort: () => {
+          aborted += 1;
+          return Promise.reject(new Error('Target closed'));
+        },
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(continued).toBe(1);
+      expect(aborted).toBe(1);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('ignores a stale disconnected event from a previously closed browser', async () => {
+    const first = fakeBrowser();
+    const second = fakeBrowser();
+    const launch = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+    const renderer = createPdfRenderer({ launch, logger: quiet });
+
+    await renderer.render('<p>1</p>');
+    await renderer.close();
+    await renderer.render('<p>2</p>');
+
+    // Simulate the closed browser emitting 'disconnected' after a new browser launched.
+    first.emit('disconnected');
+    await renderer.render('<p>3</p>');
+
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(second.pages).toHaveLength(2);
   });
 });
