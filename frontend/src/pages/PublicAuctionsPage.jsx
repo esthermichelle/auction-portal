@@ -1,3 +1,4 @@
+import { auctionLabel, LotPreview, useLotDetails } from '../components/LotPreview.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchPublicSessions } from '../api/auctions.js';
@@ -13,6 +14,7 @@ export function PublicAuctionsPage() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
 
+  const details = useLotDetails(sessions.flatMap(s => s.listings ?? []).map(l => l.listingId));
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -35,33 +37,35 @@ export function PublicAuctionsPage() {
 
   const visibleSessions = useMemo(() => {
     const query = filter.trim().toLowerCase();
-    if (!query) return sessions;
-    return sessions.filter((session) =>
-      [session.sessionId, session.sessionType, session.sessionStatus]
+    const priority = { LIVE: 0, SCHEDULED: 1, SUSPENDED: 2 };
+    const ordered = [...sessions].sort((a,b) => (priority[a.sessionStatus] ?? 3) - (priority[b.sessionStatus] ?? 3));
+    if (!query) return ordered;
+    return ordered.filter((session) =>
+      [session.sessionId, session.sessionType, session.sessionStatus, auctionLabel(session.sessionType), auctionLabel(session.sessionStatus), ...(session.listings ?? []).flatMap(l => [l.lotId, auctionLabel(l.lotType), details[l.listingId]?.name, details[l.listingId]?.yard])]
         .some((value) => String(value ?? '').toLowerCase().includes(query)),
     );
-  }, [filter, sessions]);
+  }, [filter, sessions, details]);
 
   return (
     <section className="portal-page" aria-labelledby="public-auctions-title">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Public catalog</p>
+
           <h1 id="public-auctions-title">Browse Auctions</h1>
-          <p className="table-sub">Auction sessions and their published listings.</p>
+          <p className="table-sub">Explore vehicles, bulk lots and scrap. Open a listing to see photos, prices and bid history.</p>
         </div>
       </header>
       <label className="filter-label">
-        Filter current page
+        Search auctions on this page
         <input
           className="filter-input"
           type="search"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          placeholder="Session ID, type, or status"
+          placeholder="Try Toyota, Alexandria or Live"
         />
       </label>
-      <p className="table-sub">Search filters only the currently loaded server page.</p>
+
       {loading ? <p role="status">Loading auctions…</p> : null}
       {error ? <p className="alert alert--error" role="alert">{error}</p> : null}
       {!loading && !error && visibleSessions.length === 0 ? (
@@ -75,24 +79,23 @@ export function PublicAuctionsPage() {
                 <h2 className="session-card__title">
                   <Link to={`/auctions/${session.sessionId}`}>Auction session {session.sessionId}</Link>
                 </h2>
-                <p className="session-card__sub">{session.sessionType}</p>
+                <p className="session-card__sub">{auctionLabel(session.sessionType)}</p>
                 <div className="session-card__meta">
-                  <span>{session.sessionStatus}</span>
-                  <span>Starts {formatDate(session.startTime)}</span>
-                  <span>Ends {formatDate(session.endTime)}</span>
+                  <span>{auctionLabel(session.sessionStatus)}</span>
+                  <span>{new Date(session.startTime) < new Date() ? 'Started' : 'Starts'} {formatDate(session.startTime)}</span>
+                  <span>{new Date(session.endTime) < new Date() ? 'Ended' : 'Ends'} {formatDate(session.endTime)}</span>
                 </div>
               </div>
               <div className="session-card__deposit-box">
-                <span className="deposit-label">Required refundable deposit</span>
-                <span className="deposit-amount">{formatMoney(session.depositAmount)}</span>
+                <span className="deposit-label">Security deposit</span>
+                <span className="deposit-amount">EGP {formatMoney(session.depositAmount)}</span>
               </div>
             </header>
             <div className="lots-grid">
               {(session.listings ?? []).map((listing) => (
                 <article className="lot-card" key={listing.listingId}>
-                  <h3>Lot {listing.lotId}</h3>
-                  <p>{listing.lotType} · {listing.listingStatus}</p>
-                  <p>Starting price: {formatMoney(listing.startingPrice)}</p>
+                  <LotPreview listing={listing} detail={details[listing.listingId]} status={session.sessionStatus} />
+                  <p>Starting price: EGP {formatMoney(listing.startingPrice)}</p>
                   <Link className="btn btn--outline btn--sm" to={`/listings/${listing.listingId}`}>
                     View listing
                   </Link>

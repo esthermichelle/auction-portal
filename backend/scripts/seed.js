@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool, withTransaction } from '../src/db/pool.js';
@@ -1664,7 +1665,7 @@ async function seedSessionsAndLifecycle(client, users, refs) {
     listingId: paidListing,
   });
   await insertReleasePass(client, {
-    code: 'RP-DEV-2026-0001',
+    code: 'RP-' + randomBytes(6).toString('hex').toUpperCase(),
     sellerId: users.seller1Id,
     listingId: paidListing,
     issueOffset: '-12 hours',
@@ -1815,7 +1816,7 @@ async function seedSessionsAndLifecycle(client, users, refs) {
     listingId: defPaidListing,
   });
   await insertReleasePass(client, {
-    code: 'RP-DEV-2026-0002',
+    code: 'RP-' + randomBytes(6).toString('hex').toUpperCase(),
     sellerId: users.seller2Id,
     listingId: defPaidListing,
     issueOffset: '-6 days',
@@ -2022,7 +2023,7 @@ if (isDirectEntrypoint) {
  *  10. Email: defaulted.bidder@example.com|Username: bidder_defaulted| Role: BIDDER (INDIVIDUAL, VERIFIED, DEFAULTED) | Password env: SEED_BIDDER_PASSWORD
  *
  * Seeded Customs Release Passes:
- *   - RP-DEV-2026-0001 -> bidder1@example.com (2021 Kia Sportage EX, PAID/SOLD)
- *   - RP-DEV-2026-0002 -> defaulted.bidder@example.com (2020 Toyota Yaris, PAID/SOLD prior to default)
+ *   - Generated pass -> bidder1@example.com (2021 Kia Sportage EX, PAID/SOLD)
+ *   - Generated pass -> defaulted.bidder@example.com (2020 Toyota Yaris, PAID/SOLD prior to default)
  * ============================================================================
  */

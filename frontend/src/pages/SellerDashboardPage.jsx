@@ -160,7 +160,7 @@ export function SellerDashboardPage() {
 
       <div id={`seller-panel-${activeTab}`} role="tabpanel" aria-labelledby={`seller-tab-${activeTab}`} tabIndex="0" className="seller-panel">
         {activeTab === 'lots' ? <SellerLotsTab lots={lots} sessions={sessions} search={debouncedSearch} onReload={reload} /> : null}
-        {activeTab === 'sessions' ? <SellerSessionsTab sessions={sessions} search={debouncedSearch} onReload={reload} /> : null}
+        {activeTab === 'sessions' ? <SellerSessionsTab lots={lots} sessions={sessions} search={debouncedSearch} onReload={reload} /> : null}
         {activeTab === 'approvals' ? <PendingApprovalsTab sessions={sessions} lots={lots} onReload={reload} /> : null}
         {activeTab === 'passes' ? <ReleasePassesTab
           sessions={sessions}

@@ -19,6 +19,41 @@ beforeEach(() => { resetSellerMock(); api.resetSellerMock(); });
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
 describe('seller dashboard components', () => {
+  it('keeps edit and assignment but only allows whole-lot deletion for a single vehicle', () => {
+    render(<SellerLotsTab lots={lots} sessions={[]} />);
+    expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Assign / Re-list to Session' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete lot' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Delete lot #L-1 and its vehicle (Toyota Corolla)?');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(sellerApi.deleteSellerLot).not.toHaveBeenCalled();
+    expect(sellerApi.deleteSellerItem).not.toHaveBeenCalled();
+  });
+
+  it.each(['BULK', 'SCRAP'])('retains item controls for available %s lots', (lotType) => {
+    const items = [1, 2, 3].map(itemId => ({itemId, description: 'Item ' + itemId}));
+    render(<SellerLotsTab lots={[{ ...lots[0], lotType, items }]} sessions={[]} />);
+    expect(screen.getByRole('button', { name: 'Add item' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(3);
+  });
+
+  it('shows the schedule, deposit and lot contents before pricing', async () => {
+    sellerApi.fetchSellerLots.mockResolvedValueOnce(lots);
+    render(<SellerSessionsTab sessions={[{ ...sessions[0], listings: [] }]} />);
+    expect(screen.getByText('Starts')).toBeTruthy();
+    expect(screen.getByText('Ends')).toBeTruthy();
+    expect(screen.getByText('EGP 100')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.click(screen.getByText('Attach available lot'));
+    const option = await screen.findByRole('option', { name: /Toyota Corolla/ });
+    fireEvent.change(screen.getByLabelText('Available lot'), { target: { value: option.value } });
+    expect(screen.getByRole('dialog').textContent).toContain('Session #S-1');
+    expect(screen.getByText('Toyota Corolla')).toBeTruthy();
+    expect(screen.getByLabelText('Starting price (EGP)')).toBeTruthy();
+  });
+
   it('shows inventory and filters by lot type', () => {
     render(<SellerLotsTab lots={lots} sessions={[]} />);
     expect(screen.getByText('Toyota Corolla')).toBeTruthy();
@@ -97,6 +132,7 @@ describe('seller dashboard components', () => {
       { listingId: 'ISSUED', lotId: 'L-1', lotType: 'SINGLE', listingStatus: 'PAID', winningPrice: 200, winnerBidderId: 'B-1' },
     ] }];
     render(<ReleasePassesTab sessions={paidSessions} lots={lots} passByListing={{
+      PENDING: { status: 'missing' },
       ISSUED: { releasePassCode: 'RP-123456789ABC', issueDate: '2026-01-01T10:00:00Z', lot: lots[0] },
     }} />);
     expect(screen.getByText('#PENDING')).toBeTruthy();

@@ -24,7 +24,7 @@ describe('public auction API contracts', () => {
       status: 200,
       json: async () => ({
         bids: [{ bidId: '1', bidAmount: '1200.00', bidTimestamp: '2026-12-18T12:00:00.000Z' }],
-        totalItems: 7,
+
         highestBidAmount: '1200.00',
         minimumNextBid: '1300.00',
         pagination: { page: 1, limit: 20, totalItems: 7, totalPages: 1 },

@@ -1,3 +1,4 @@
+import { LotPhoto } from '../components/LotPreview.jsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fetchListingBidHistory, fetchPublicListingById, shouldPollPublicListing } from '../api/auctions.js';
@@ -7,10 +8,14 @@ import { BidModal } from '../components/bidder/BidModal.jsx';
 import { PaginationControls } from '../components/bidder/PaginationControls.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { usePolling } from '../hooks/usePolling.js';
-import { formatDate, formatMoney } from '../utils/format.js';
+import { formatMoney } from '../utils/format.js';
+
+function formatEGP(value) {
+  return value == null || value === "" ? "—" : `EGP ${formatMoney(value)}`;
+}
 
 function listingLabel(listing) {
-  return `Lot ${listing?.lot?.lotId ?? listing?.lotId ?? ''}`;
+  return listing?.lot?.items?.find(item => item.description)?.description || `Lot ${listing?.lot?.lotId ?? listing?.lotId ?? ''}`;
 }
 
 function lotSpecifications(lot) {
@@ -35,6 +40,7 @@ export function ListingDetailPage() {
   const [summary, setSummary] = useState(null);
   const [pagination, setPagination] = useState(null);
   const [page, setPage] = useState(1);
+  const [registrationError, setRegistrationError] = useState('');
   const [participation, setParticipation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -71,6 +77,8 @@ export function ListingDetailPage() {
   }, [loadListingAndBids, refreshVersion]);
 
   useEffect(() => {
+    setRegistrationError('');
+    setParticipation(null);
     if (user?.userRole !== 'BIDDER' || !listing?.sessionId) {
       setParticipation(null);
       return undefined;
@@ -79,7 +87,9 @@ export function ListingDetailPage() {
     fetchSessionParticipation(listing.sessionId, { signal: controller.signal })
       .then(setParticipation)
       .catch((caughtError) => {
-        if (caughtError?.status === 404) setParticipation(null);
+        if (controller.signal.aborted) return;
+        setParticipation(null);
+        if (caughtError?.status !== 404) setRegistrationError(getErrorMessage(caughtError, 'Could not check registration.'));
       });
     return () => controller.abort();
   }, [listing?.sessionId, user?.userId, user?.userRole]);
@@ -133,7 +143,7 @@ export function ListingDetailPage() {
   if (error) return <p className="alert alert--error" role="alert">{error}</p>;
   if (!listing) return null;
 
-  const { items, fields } = lotSpecifications(listing.lot);
+  const items = listing.lot?.items ?? [];
   const lot = listing.lot ?? {};
   const currentListing = {
     ...listing,
@@ -147,34 +157,39 @@ export function ListingDetailPage() {
       <p><Link to={`/auctions/${listing.sessionId}`}>Back to auction session</Link></p>
       <p className="eyebrow">{listing.listingStatus}</p>
       <h1 id="listing-detail-title">{listingLabel(listing)}</h1>
-      <p>Session status: {listing.session?.sessionStatus}</p>
+      <p>Lot {listing.lotId} · Session status: {listing.session?.sessionStatus}</p>
       <dl className="detail-grid">
         <div><dt>Lot type</dt><dd>{lot.lotType ?? '—'}</dd></div>
-        <div><dt>Starting price</dt><dd>{formatMoney(listing.startingPrice)}</dd></div>
-        <div><dt>Minimum increment</dt><dd>{formatMoney(listing.minBidIncrement)}</dd></div>
+        <div><dt>Starting price</dt><dd>{formatEGP(listing.startingPrice)}</dd></div>
+        <div><dt>Minimum increment</dt><dd>{formatEGP(listing.minBidIncrement)}</dd></div>
         <div><dt>Storage yard</dt><dd>{lot.storageSite ? `${lot.storageSite.yardName} — ${lot.storageSite.location}` : 'Not provided'}</dd></div>
         <div><dt>Government body</dt><dd>{items.find((item) => item.governmentBody)?.governmentBody?.bodyName ?? 'Not provided'}</dd></div>
       </dl>
-      <h2>Lot specifications</h2>
-      {fields.length ? (
-        <dl className="detail-grid">
-          {fields.map((field, index) => <div key={`${field.label}-${index}`}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}
-        </dl>
-      ) : <p className="empty-card">No item specifications are available.</p>}
-      {items.some((item) => item.photoUrl) ? (
-        <div className="lots-grid" aria-label="Lot photos">
-          {items.filter((item) => item.photoUrl).map((item) => (
-            <figure key={item.itemId}>
-              <img src={item.photoUrl} alt={item.description || `Photo for item ${item.itemId}`} loading="lazy" />
-              {item.description ? <figcaption>{item.description}</figcaption> : null}
-            </figure>
+      <h2>Lot specifications ({items.length} items)</h2>
+      {items.length ? (
+        <div className="lots-grid">
+          {items.map((item, index) => (
+            <article className="lot-card" key={item.itemId ?? index}>
+              <small>Item {index + 1}</small>
+              <LotPhoto src={item.photoUrl} title={item.description} />
+              <h3>{item.description || `Item ${index + 1}`}</h3>
+              <dl className="detail-grid">
+                {lotSpecifications({ items: [item] }).fields.map((field, i) => (
+                  <div key={i}>
+                    <dt>{field.label}</dt>
+                    <dd>{field.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
           ))}
         </div>
-      ) : null}
+      ) : <p className="empty-card">No item specifications are available.</p>}
+{registrationError && <p role="alert">{registrationError}</p>}
       <section className="empty-card" aria-label="Bid summary">
         <h2>Bid summary</h2>
-        <p>Current highest amount: {formatMoney(currentListing.highestBid)}</p>
-        <p>Minimum next bid: {formatMoney(summary?.minimumNextBid ?? listing.bidSummary?.minimumNextBid ?? listing.startingPrice)}</p>
+        <p>Current highest amount: {Number(currentListing.bidCount) === 0 ? "No bids yet" : formatEGP(currentListing.highestBid)}</p>
+        {pollingEnabled && <p>Minimum next bid: {formatEGP(summary?.minimumNextBid ?? listing.bidSummary?.minimumNextBid ?? listing.startingPrice)}</p>}
         <p>Bid count: {currentListing.bidCount}</p>
         {user?.userRole === 'BIDDER' ? (
           <>
@@ -194,9 +209,9 @@ export function ListingDetailPage() {
       <ol className="data-list" aria-label="Anonymized bid history">
         {bids.map((bid, index) => (
           <li key={`${page}-${index}`}>
-            <span>Bidder {((page - 1) * (pagination?.limit ?? 20)) + index + 1}</span>
-            <span>{formatMoney(bid.bidAmount)}</span>
-            <time dateTime={bid.bidTimestamp}>{formatDate(bid.bidTimestamp)}</time>
+            <span>Bid {((page - 1) * (pagination?.limit ?? 20)) + index + 1}</span>
+            <span>{formatEGP(bid.bidAmount)}</span>
+            <time dateTime={bid.bidTimestamp}>{new Date(bid.bidTimestamp).toLocaleString('en-GB')}</time>
           </li>
         ))}
       </ol>
@@ -213,3 +228,4 @@ export function ListingDetailPage() {
     </section>
   );
 }
+

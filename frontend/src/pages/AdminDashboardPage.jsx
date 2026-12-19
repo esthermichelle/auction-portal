@@ -1,3 +1,4 @@
+import AdminOverview from "./AdminOverview.jsx";
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from 'react-router-dom';
 import { getErrorMessage } from "../api/client.js";
@@ -40,6 +41,10 @@ const TABS = [
 ];
 
 export function AdminDashboardPage() {
+  return isAdminMockMode() ? <DemoDashboard /> : <AdminOverview />;
+}
+
+function DemoDashboard() {
   const [tab, setTab] = useState("sessions");
   const [tick, setTick] = useState(0);
   const [banner, setBanner] = useState("");
@@ -503,7 +508,10 @@ export function AdminDashboardPage() {
       <div role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>
         {tab === "sessions" && (
           <SessionsTab
-            sessions={sessions}
+            sessions={sessions.map(session => {
+              const seller = users.find(u => String(u.userId) === String(session.sellerId));
+              return { ...session, sellerName: session.sellerName || seller?.username || seller?.email };
+            })}
             loading={sessionsLoading}
             error={sessionsError}
             onActionRequest={sessionAction}

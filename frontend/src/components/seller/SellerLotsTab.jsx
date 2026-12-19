@@ -1,8 +1,10 @@
+import { lotName, sessionTypeName } from './SessionSummary.jsx';
 import { useEffect, useState } from 'react';
 import {
   deleteSellerItem,
   deleteSellerLot,
   fetchStorageSites,
+  formatDateTime,
   isLotCompatibleWithSession,
   updateSellerLotYard,
 } from '../../api/seller.js';
@@ -114,7 +116,9 @@ export function SellerLotsTab({ lots = [], sessions = [], search = '', onReload 
                   {lot.lotStatus === 'AVAILABLE' ? (
                     <span className="seller-inline-actions">
                       <button type="button" onClick={() => setItemTarget({ lot, item })}>Edit</button>
-                      <button type="button" onClick={() => setItemDeleteTarget({ lot, item })}>Delete</button>
+                      {lot.lotType !== 'SINGLE' && (
+                        <button type="button" onClick={() => setItemDeleteTarget({ lot, item })}>Delete</button>
+                      )}
                     </span>
                   ) : null}
                 </li>
@@ -132,7 +136,9 @@ export function SellerLotsTab({ lots = [], sessions = [], search = '', onReload 
                       : <option value={lot.storageSite?.yardId}>{lot.storageSite?.yardName}</option>}
                   </select>
                 </label>
-                <button type="button" className="btn btn--outline btn--sm" onClick={() => setItemTarget({ lot, item: null })}>Add item</button>
+                {lot.lotType !== 'SINGLE' && (
+                  <button type="button" className="btn btn--outline btn--sm" onClick={() => setItemTarget({ lot, item: null })}>Add item</button>
+                )}
                 <button type="button" className="btn btn--gold btn--sm" onClick={() => setAssignTarget(lot)}>Assign / Re-list to Session</button>
                 <button type="button" className="btn btn--outline btn--sm" onClick={() => setDeleteTarget(lot)}>Delete lot</button>
               </div>
@@ -147,7 +153,7 @@ export function SellerLotsTab({ lots = [], sessions = [], search = '', onReload 
         onClose={() => setItemTarget(null)} onSaved={onReload} />
       {assignTarget ? (
         <div className="seller-assign-panel">
-          <h3>Assign lot #{assignTarget.lotId}</h3>
+          <h3>Assign lot #{assignTarget.lotId} · {lotName(assignTarget)}</h3>
           <label>Draft session
             <select value={assignTarget.session?.sessionId || ''} onChange={(event) => {
               const session = sessions.find((row) => row.sessionId === event.target.value);
@@ -157,7 +163,7 @@ export function SellerLotsTab({ lots = [], sessions = [], search = '', onReload 
               {sessions.filter((session) => session.sessionStatus === 'DRAFT' &&
                 isLotCompatibleWithSession(assignTarget.lotType, session.sessionType))
                 .map((session) => <option key={session.sessionId} value={session.sessionId}>
-                  #{session.sessionId} — {session.sessionType}
+                  #{session.sessionId} · {sessionTypeName(session.sessionType)} · Starts {formatDateTime(session.startTime)} · Ends {formatDateTime(session.endTime)}
                 </option>)}
             </select>
           </label>
@@ -171,7 +177,9 @@ export function SellerLotsTab({ lots = [], sessions = [], search = '', onReload 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete lot"
-        message="Delete this available lot?"
+        message={deleteTarget?.lotType === 'SINGLE'
+          ? `Delete lot #${deleteTarget.lotId} and its vehicle (${deleteTarget.items[0]?.description || 'single vehicle'})?`
+          : 'Delete this available lot?'}
         confirmLabel="Delete lot"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => {

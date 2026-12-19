@@ -1,3 +1,4 @@
+import { useLotDetails } from '../components/LotPreview.jsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage } from '../api/client.js';
@@ -46,13 +47,23 @@ export function BidderDashboardPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
 
   // Each dashboard dataset is paginated and loads independently on mount.
-  const [sessions, setSessions] = useState([]);
+  const [rawSessions, setSessions] = useState([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsError, setSessionsError] = useState('');
-  const [wins, setWins] = useState([]);
+  const [rawWins, setWins] = useState([]);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [passes, setPasses] = useState([]);
+  const details = useLotDetails(isMockMode() ? [] : [...passes.map(p => p.listingId), ...rawSessions.flatMap(s => (s.items ?? []).map(l => l.listingId)), ...rawWins.map(w => w.listingId)], refreshTick);
+  const sessions = useMemo(() => rawSessions.map(s => ({ ...s, items: (s.items ?? []).map(l => {
+    const d = details[l.listingId];
+    return d ? { ...l, title: d.name || l.title, photo: d.photo, photos: d.photos, yard: d.yard,
+      highestBid: Number(d.summary?.highestBidAmount ?? l.highestBid),
+      bidCount: Number(d.summary?.bidCount ?? l.bidCount) } : l;
+  }) })), [rawSessions, details]);
+  const wins = useMemo(() => rawWins.map(w => ({ ...w, itemTitle: details[w.listingId]?.name || w.itemTitle })), [rawWins, details]);
   const [winsLoading, setWinsLoading] = useState(true);
   const [winsError, setWinsError] = useState('');
-  const [passes, setPasses] = useState([]);
+
   const [passesLoading, setPassesLoading] = useState(true);
   const [passesError, setPassesError] = useState('');
   const [passDetails, setPassDetails] = useState({});
@@ -90,7 +101,7 @@ export function BidderDashboardPage() {
 
   // Bumped after any mutation so every section reloads through its own
   // cancellation-safe effect instead of an imperative reloadAll().
-  const [refreshTick, setRefreshTick] = useState(0);
+
   const triggerRefresh = useCallback(() => {
     setRefreshTick((tick) => tick + 1);
   }, []);
@@ -609,7 +620,10 @@ export function BidderDashboardPage() {
 
         {activeTab === 'passes' ? (
           <ReleasePassesTab
-            passes={passes.map((pass) => ({ ...pass, ...(passDetails[pass.listingId] || {}) }))}
+            passes={passes.map((pass) => ({ ...pass, itemTitle: details[pass.listingId]?.name || pass.itemTitle,
+              pickupLocation: details[pass.listingId]?.pickup || pass.pickupLocation,
+              issuingAuthority: pass.issuingAuthority || (pass.sellerId ? 'Seller #' + pass.sellerId : undefined),
+              ...(passDetails[pass.listingId] || {}) }))}
             loading={passesLoading}
             error={passesError}
             pagination={passesPagination}
@@ -675,3 +689,4 @@ export function BidderDashboardPage() {
     </div>
   );
 }
+

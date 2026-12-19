@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   approveAdminSession,
@@ -25,6 +25,7 @@ import { PaginationControls } from '../components/bidder/PaginationControls.jsx'
 import { usePolling } from '../hooks/usePolling.js';
 import '../styles/admin.css';
 
+import { useLotDetails } from '../components/LotPreview.jsx';
 const REFUND_STATUSES = ['HELD', 'ELIGIBLE', 'REFUNDED', 'FORFEITED'];
 const REFUND_DISCLOSURE = 'Simulated ledger refund (updates application ledger only — no real bank/card/wallet transfer)';
 
@@ -52,6 +53,23 @@ function listingStatusOf(listing) {
 
 function paymentIdOf(payment) {
   return payment?.paymentId ?? payment?.payment_id ?? null;
+}
+
+const egp = new Intl.NumberFormat('en-GB', {
+  minimumFractionDigits: 2, maximumFractionDigits: 2,
+});
+
+function money(value) {
+  if (value == null || !String(value).trim() || !Number.isFinite(Number(value))) return '—';
+  return `EGP ${egp.format(value)}`;
+}
+
+function participantName(row) {
+  if (!row) return "—";
+  const bidder = row.bidder;
+  return bidder?.username || row.bidderUsername || row.username || bidder?.companyName ||
+    [bidder?.fname, bidder?.lname].filter(Boolean).join(' ') ||
+    bidder?.email || row.bidderEmail || row.email || `Bidder #${bidderIdOf(row)}`;
 }
 
 function bidderIdOf(row) {
@@ -109,12 +127,10 @@ export function AdminSessionDetailPage() {
   const [releasePass, setReleasePass] = useState(null);
   const [releasePassLoading, setReleasePassLoading] = useState(false);
   const [releasePassError, setReleasePassError] = useState('');
-  const [releasePassCode, setReleasePassCode] = useState('');
-  const [verifiedPass, setVerifiedPass] = useState(null);
-  const [passVerificationLoading, setPassVerificationLoading] = useState(false);
-  const [passVerificationError, setPassVerificationError] = useState('');
+
 
   const listings = Array.isArray(session?.listings) ? session.listings : [];
+  const details = useLotDetails(listings.map(listingIdOf));
   const selectedListing = listings.find((listing) => listingIdOf(listing) === selectedListingId) ?? null;
   const controlState = getAdminSessionControlState(session ?? {});
   const isMonitoring = monitoringOverride ?? Boolean(session?.isMonitoring);
@@ -172,6 +188,15 @@ export function AdminSessionDetailPage() {
       controller.abort();
     };
   }, [sessionId, participationPage, refundStatusFilter, participationRefreshKey]);
+
+  const scrollToBids = useRef(false);
+  useEffect(() => {
+    if (!scrollToBids.current) return;
+    scrollToBids.current = false;
+    const heading = document.getElementById('bid-history-title');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: 'center' });
+  }, [selectedListingId, bidRefreshKey]);
 
   const loadBidHistory = useCallback(async ({ signal } = {}) => {
     if (!selectedListingId) return;
@@ -240,7 +265,7 @@ export function AdminSessionDetailPage() {
     setReleasePassLoading(true);
     fetchAdminListingReleasePass(releasePassListingId, { signal: controller.signal })
       .then((result) => { if (active) setReleasePass(result); })
-      .catch((error) => { if (active && error?.name !== 'AbortError') setReleasePassError(getErrorMessage(error, 'Could not load release pass.')); })
+      .catch((error) => { if (active && error?.name !== 'AbortError') setReleasePassError(error.status === 404 ? 'No release pass has been issued for this listing yet.' : getErrorMessage(error, 'Could not load release pass.')); })
       .finally(() => { if (active) setReleasePassLoading(false); });
     return () => { active = false; controller.abort(); };
   }, [releasePassListingId]);
@@ -248,7 +273,7 @@ export function AdminSessionDetailPage() {
   const bidDisplayRows = useMemo(() => bidData.map((bid, index) => ({
     key: `${selectedListingId}-${bid.bidId ?? bid.bid_id ?? index}`,
     amount: bid.bidAmount ?? bid.bid_amount ?? bid.amount,
-    createdAt: bid.bidTime ?? bid.bid_time ?? bid.createdAt ?? bid.created_at,
+    createdAt: bid.bidTimestamp ?? bid.bidTime ?? bid.bid_time ?? bid.createdAt ?? bid.created_at,
     label: bid.bidderLabel ?? bid.anonymousLabel ?? bid.bidderRank ?? bid.rank,
   })), [bidData, selectedListingId]);
 
@@ -359,22 +384,6 @@ export function AdminSessionDetailPage() {
     }
   }
 
-  async function verifyPass(event) {
-    event.preventDefault();
-    if (!releasePassCode.trim()) return;
-    setPassVerificationLoading(true);
-    setPassVerificationError('');
-    setVerifiedPass(null);
-    try {
-      const result = await verifyAdminReleasePassCode(releasePassCode.trim());
-      setVerifiedPass(result);
-    } catch (error) {
-      setPassVerificationError(getErrorMessage(error, 'Could not verify release pass code.'));
-    } finally {
-      setPassVerificationLoading(false);
-    }
-  }
-
   function actionTitle() {
     return ({
       approve: 'Approve session',
@@ -398,7 +407,6 @@ export function AdminSessionDetailPage() {
         </button>
       </header>
 
-      <p className="admin-session-manual-note">Session state changes and overdue defaults are handled manually. Use Refresh to check for updates.</p>
       {notice ? <p className="alert alert--success" role="status">{notice}</p> : null}
       {operationError ? <p className="alert alert--error" role="alert">{operationError}</p> : null}
       {sessionLoading ? <p role="status">Loading session details…</p> : null}
@@ -412,7 +420,7 @@ export function AdminSessionDetailPage() {
               <div><dt>Status</dt><dd>{session.sessionStatus}</dd></div>
               <div><dt>Start time</dt><dd>{formatDate(session.startTime)}</dd></div>
               <div><dt>End time</dt><dd>{formatDate(session.endTime)}</dd></div>
-              <div><dt>Deposit</dt><dd>{displayValue(session.depositAmount)}</dd></div>
+              <div><dt>Deposit</dt><dd>{money(session.depositAmount)}</dd></div>
               <div><dt>Type</dt><dd>{displayValue(session.sessionType)}</dd></div>
               {session.returnReason ? <div><dt>Return reason</dt><dd>{session.returnReason}</dd></div> : null}
             </dl>
@@ -425,7 +433,6 @@ export function AdminSessionDetailPage() {
               {controlState.canExtend ? <button type="button" className="btn btn--outline" disabled={mutating} onClick={() => openAction('extend')}>Extend</button> : null}
               {controlState.canCancel ? <button type="button" className="btn btn--danger" disabled={mutating} onClick={() => openAction('cancel')}>Cancel session</button> : null}
             </div>
-            <p className="admin-session-manual-note">Approving, suspending, resuming, extending, and cancelling are explicit admin actions.</p>
           </section>
 
           <section className="admin-reference-panel" aria-labelledby="session-listings-title">
@@ -440,12 +447,19 @@ export function AdminSessionDetailPage() {
                       return (
                         <tr key={listingId}>
                           <td>#{listingId}</td>
-                          <td>{displayValue(listing.lotId ?? listing.lot_id)}</td>
+                          <td>{details[listingId]?.name || listing.lotName || "Lot"} #{displayValue(listing.lotId ?? listing.lot_id)}</td>
                           <td>{listingStatusOf(listing)}</td>
-                          <td>{displayValue(listing.startingPrice ?? listing.starting_price)}</td>
+                          <td>{money(listing.startingPrice ?? listing.starting_price)}</td>
                           <td className="admin-session-actions">
-                            <button type="button" className="btn btn--outline btn--sm" onClick={() => { setSelectedListingId(listingId); setBidPage(1); setBidError(''); }}>Bid history</button>
-                            <button type="button" className="btn btn--outline btn--sm" onClick={() => setReleasePassListingId(listingId)}>Inspect release pass</button>
+                            <button type="button" className="btn btn--outline btn--sm" onClick={() => { setSelectedListingId(listingId);
+                              setBidPage(1);
+                              setBidData([]);
+                              setBidSummary(null);
+                              setBidPagination(null);
+                              setBidError('');
+                              setBidRefreshKey(value => value + 1);
+                              scrollToBids.current = true; }}>Bid history</button>
+                            {listingStatusOf(listing) === 'PAID' && <button type="button" className="btn btn--outline btn--sm" onClick={() => setReleasePassListingId(listingId)}>Inspect release pass</button>}
                           </td>
                         </tr>
                       );
@@ -459,11 +473,10 @@ export function AdminSessionDetailPage() {
           {selectedListing ? (
             <section className="admin-reference-panel" aria-labelledby="bid-history-title">
               <div className="admin-reference-heading">
-                <h2 id="bid-history-title">Anonymized bid history — listing #{selectedListingId}</h2>
+                <h2 tabIndex={-1} id="bid-history-title">Bid history · Listing #{selectedListingId}</h2>
                 <button type="button" className="btn btn--outline" onClick={() => setBidRefreshKey((value) => value + 1)} disabled={bidLoading}>Refresh bids</button>
               </div>
-              <p className="admin-session-manual-note">Bidder identities are not shown. Automatic refresh runs only while both this session and listing are LIVE and the page is visible.</p>
-              {bidSummary ? <p>Highest bid: {displayValue(bidSummary.highestBidAmount)} · Next minimum: {displayValue(bidSummary.minimumNextBid)} · {displayValue(bidSummary.bidCount)} bids</p> : null}
+              {bidSummary ? <p>Highest bid: {money(bidSummary.highestBidAmount)} {canPollSelectedListing && <>· Next minimum: {money(bidSummary.minimumNextBid)} </>}· {bidSummary.bidCount} {Number(bidSummary.bidCount) === 1 ? 'bid' : 'bids'}</p> : null}
               {bidLoading ? <p role="status">Loading bid history…</p> : null}
               {bidError ? <p className="alert alert--error" role="alert">{bidError}</p> : null}
               {!bidLoading && !bidError && bidDisplayRows.length === 0 ? <p>No bids are recorded for this listing.</p> : null}
@@ -471,11 +484,11 @@ export function AdminSessionDetailPage() {
                 <div className="table-wrap">
                   <table>
                     <thead><tr><th>Bidder</th><th>Amount</th><th>Time</th></tr></thead>
-                    <tbody>{bidDisplayRows.map((bid, index) => <tr key={bid.key}><td>{bid.label ? `Anonymous bidder ${bid.label}` : `Anonymous bidder ${index + 1}`}</td><td>{displayValue(bid.amount)}</td><td>{formatDate(bid.createdAt)}</td></tr>)}</tbody>
+                    <tbody>{bidDisplayRows.map((bid, index) => <tr key={bid.key}><td>{bid.label ? `Anonymous bidder ${bid.label}` : `Anonymous bidder ${index + 1}`}</td><td>{money(bid.amount)}</td><td>{formatDate(bid.createdAt)}</td></tr>)}</tbody>
                   </table>
                 </div>
               ) : null}
-              <PaginationControls pagination={bidPagination} onPageChange={setBidPage} label="Bid history" />
+              <PaginationControls pagination={bidPagination} onPageChange={page => { setBidData([]); setBidPage(page); }} label="Bid history" />
             </section>
           ) : null}
 
@@ -503,10 +516,10 @@ export function AdminSessionDetailPage() {
                       const status = refundStatusOf(row);
                       return (
                         <tr key={`${bidderIdOf(row)}-${row.sessionId ?? sessionId}`}>
-                          <td>{row.bidderUsername ?? row.username ?? row.bidderEmail ?? row.email ?? `Bidder #${bidderIdOf(row)}`}</td>
+                          <td>{participantName(row)}</td>
                           <td>{status}</td>
                           <td>{payment ? `${displayValue(payment.paymentStatus ?? payment.payment_status)} · ${displayValue(payment.transactionReference ?? payment.transaction_reference)}` : '—'}</td>
-                          <td>{payment ? displayValue(payment.amount) : '—'}</td>
+                          <td>{payment ? money(payment.amount) : '—'}</td>
                           <td className="admin-session-actions">
                             {paymentId ? <button type="button" className="btn btn--outline btn--sm" onClick={() => setReceiptPaymentId(String(paymentId))}>View Receipt</button> : null}
                             {status === 'ELIGIBLE' ? <button type="button" className="btn btn--danger btn--sm" onClick={() => { setOperationError(''); setRefundReason(''); setRefundTarget(row); }}>Refund Deposit</button> : null}
@@ -521,15 +534,7 @@ export function AdminSessionDetailPage() {
             <PaginationControls pagination={participationPagination} onPageChange={setParticipationPage} label="Participants" />
           </section>
 
-          <section className="admin-reference-panel" aria-labelledby="release-pass-verification-title">
-            <h2 id="release-pass-verification-title">Verify a release pass code</h2>
-            <form className="admin-session-actions" onSubmit={verifyPass}>
-              <label className="admin-field">Release pass code<input value={releasePassCode} onChange={(event) => setReleasePassCode(event.target.value)} required /></label>
-              <button type="submit" className="btn btn--primary" disabled={passVerificationLoading || !releasePassCode.trim()}>{passVerificationLoading ? 'Verifying…' : 'Verify code'}</button>
-            </form>
-            {passVerificationError ? <p className="alert alert--error" role="alert">{passVerificationError}</p> : null}
-            {verifiedPass ? <p role="status">Release pass verified: {displayValue(verifiedPass.code ?? verifiedPass.releasePassCode)} · {displayValue(verifiedPass.status ?? verifiedPass.listingStatus)}</p> : null}
-          </section>
+          <ReleasePassVerification key={sessionId} sessionId={sessionId} />
         </>
       ) : null}
 
@@ -553,7 +558,7 @@ export function AdminSessionDetailPage() {
         <form className="admin-confirm-form" onSubmit={confirmRefund}>
           <h2 id="refund-confirm-title">Simulated ledger refund</h2>
           <p>{REFUND_DISCLOSURE}</p>
-          <p>Bidder #{bidderIdOf(refundTarget)} · only ELIGIBLE deposits can be refunded.</p>
+          <p>{participantName(refundTarget)} · {money(refundTarget?.payment?.amount)}</p>
           <label className="admin-field">Reason (optional)<textarea value={refundReason} onChange={(event) => setRefundReason(event.target.value)} maxLength={500} /></label>
           {operationError ? <p className="alert alert--error" role="alert">{operationError}</p> : null}
           <div className="admin-session-actions">
@@ -568,7 +573,7 @@ export function AdminSessionDetailPage() {
           <h2 id="admin-payment-receipt-title">Payment receipt</h2>
           {receiptLoading ? <p role="status">Loading receipt…</p> : null}
           {receiptError ? <p className="alert alert--error" role="alert">{receiptError}</p> : null}
-          {receipt ? <dl className="admin-session-metadata"><div><dt>Payment ID</dt><dd>{displayValue(receipt.paymentId ?? receipt.payment_id)}</dd></div><div><dt>Type</dt><dd>{displayValue(receipt.paymentType ?? receipt.payment_type)}</dd></div><div><dt>Status</dt><dd>{displayValue(receipt.paymentStatus ?? receipt.payment_status)}</dd></div><div><dt>Amount</dt><dd>{displayValue(receipt.amount)}</dd></div><div><dt>Reference</dt><dd>{displayValue(receipt.transactionReference ?? receipt.transaction_reference)}</dd></div><div><dt>Date</dt><dd>{formatDate(receipt.paymentDate ?? receipt.payment_date)}</dd></div></dl> : null}
+          {receipt ? <dl className="admin-session-metadata"><div><dt>Payment ID</dt><dd>{displayValue(receipt.paymentId ?? receipt.payment_id)}</dd></div><div><dt>Type</dt><dd>{displayValue(receipt.paymentType ?? receipt.payment_type)}</dd></div><div><dt>Status</dt><dd>{displayValue(receipt.paymentStatus ?? receipt.payment_status)}</dd></div><div><dt>Amount</dt><dd>{money(receipt.amount)}</dd></div><div><dt>Reference</dt><dd>{displayValue(receipt.transactionReference ?? receipt.transaction_reference)}</dd></div><div><dt>Date</dt><dd>{formatDate(receipt.paymentDate ?? receipt.payment_date)}</dd></div></dl> : null}
           <button type="button" className="btn btn--outline" onClick={() => { setReceiptPaymentId(''); setReceipt(null); }}>Close</button>
         </div>
       </ModalFrame>
@@ -578,10 +583,55 @@ export function AdminSessionDetailPage() {
           <h2 id="admin-release-pass-title">Release pass — listing #{releasePassListingId}</h2>
           {releasePassLoading ? <p role="status">Loading release pass…</p> : null}
           {releasePassError ? <p className="alert alert--error" role="alert">{releasePassError}</p> : null}
-          {releasePass ? <dl className="admin-session-metadata"><div><dt>Code</dt><dd>{displayValue(releasePass.code ?? releasePass.releasePassCode)}</dd></div><div><dt>Status</dt><dd>{displayValue(releasePass.status ?? releasePass.listingStatus)}</dd></div><div><dt>Issued</dt><dd>{formatDate(releasePass.issuedAt ?? releasePass.issued_at)}</dd></div></dl> : null}
+          {releasePass ? <dl className="admin-session-metadata"><div><dt>Code</dt><dd>{displayValue(releasePass.code ?? releasePass.releasePassCode)}</dd></div><div><dt>Status</dt><dd>{displayValue(releasePass.releaseStatus ?? releasePass.status ?? releasePass.listingStatus)}</dd></div><div><dt>Issued</dt><dd>{formatDate(releasePass.issueDate ?? releasePass.issuedAt ?? releasePass.issued_at)}</dd></div></dl> : null}
           <button type="button" className="btn btn--outline" onClick={() => { setReleasePassListingId(''); setReleasePass(null); }}>Close</button>
         </div>
       </ModalFrame>
+    </section>
+  );
+}
+
+function ReleasePassVerification({ sessionId }) {
+  const [releasePassCode, setReleasePassCode] = useState('');
+  const [verifiedPass, setVerifiedPass] = useState(null);
+  const [passVerificationLoading, setPassVerificationLoading] = useState(false);
+  const [passVerificationError, setPassVerificationError] = useState('');
+
+  async function verifyPass(event) {
+    event.preventDefault();
+    if (!releasePassCode.trim()) return;
+    setPassVerificationLoading(true);
+    setPassVerificationError('');
+    setVerifiedPass(null);
+    try {
+      const result = await verifyAdminReleasePassCode(releasePassCode.trim());
+      if (!result?.sessionId) {
+        setPassVerificationError('Could not confirm the auction session.');
+      } else if (String(result.sessionId) !== String(sessionId)) {
+        setPassVerificationError(`This pass belongs to session #${result.sessionId}, not session #${sessionId}.`);
+      } else {
+        setVerifiedPass(result);
+      }
+    } catch (error) {
+      setPassVerificationError(getErrorMessage(error, 'Could not verify release pass code.'));
+    } finally {
+      setPassVerificationLoading(false);
+    }
+  }
+
+  return (
+    <section className="admin-reference-panel" aria-labelledby="release-pass-verification-title">
+      <h2 id="release-pass-verification-title">Verify a release pass code</h2>
+      <form className="admin-session-actions" onSubmit={verifyPass}>
+        <label className="admin-field">Release pass code<input value={releasePassCode} disabled={passVerificationLoading} onChange={(event) => {
+        setReleasePassCode(event.target.value);
+        setVerifiedPass(null);
+        setPassVerificationError('');
+      }} required /></label>
+        <button type="submit" className="btn btn--primary" disabled={passVerificationLoading || !releasePassCode.trim()}>{passVerificationLoading ? 'Verifying…' : 'Verify code'}</button>
+      </form>
+      {passVerificationError ? <p className="alert alert--error" role="alert">{passVerificationError}</p> : null}
+      {verifiedPass ? <p role="status">Session #{verifiedPass.sessionId} · Listing #{verifiedPass.listingId} · Release pass verified: {displayValue(verifiedPass.code ?? verifiedPass.releasePassCode)} · {displayValue(verifiedPass.releaseStatus ?? verifiedPass.status ?? verifiedPass.listingStatus)}</p> : null}
     </section>
   );
 }

@@ -57,6 +57,7 @@ export function Layout({ children }) {
         <PortalBrand compact />
         {user ? (
           <span className="app-user">
+            {user.username && <strong>{user.username} · </strong>}
             {user.email ? <span>{user.email} · </span> : null}
             <span>{user.userRole ?? ''}</span>
             <button

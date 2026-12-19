@@ -79,7 +79,7 @@ export function AdminSessionsPage() {
       </header>
 
       <p className="admin-session-manual-note">
-        Session transitions and overdue defaults are handled manually. Refresh to load the latest server state.
+        Refresh manually to see the latest session status. Open a session to review bids and deposits.
       </p>
 
       <div className="admin-session-priority" aria-label="Priority session status counts">
