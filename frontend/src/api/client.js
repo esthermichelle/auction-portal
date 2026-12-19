@@ -61,6 +61,50 @@ export function getErrorMessage(
 
 export const formatApiErrorMessage = getErrorMessage;
 
+export function buildQueryString(params = {}) {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      searchParams.set(key, String(value).trim());
+    }
+  }
+  const serialized = searchParams.toString();
+  return serialized ? `?${serialized}` : '';
+}
+
+export function normalizePagination(
+  raw,
+  fallbackPage = 1,
+  fallbackLimit = 20,
+  fallbackCount = 0,
+) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      page: fallbackPage,
+      limit: fallbackLimit,
+      totalItems: fallbackCount,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPrevPage: fallbackPage > 1,
+    };
+  }
+  const page = Number(raw.page ?? fallbackPage);
+  const limit = Number(raw.limit ?? fallbackLimit);
+  const totalItems = Number(raw.totalItems ?? raw.total ?? fallbackCount);
+  const totalPages = Math.max(
+    1,
+    Number(raw.totalPages ?? Math.ceil(totalItems / Math.max(1, limit))),
+  );
+  return {
+    page,
+    limit,
+    totalItems,
+    totalPages,
+    hasNextPage: raw.hasNextPage ?? page < totalPages,
+    hasPrevPage: raw.hasPrevPage ?? page > 1,
+  };
+}
+
 function dispatchUnauthorized() {
   setCsrfToken(null);
   try {

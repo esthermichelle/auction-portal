@@ -10,6 +10,7 @@ function jsonResponse(status, body) {
 }
 
 function userFor(role) {
+  if (!role) return null;
   return {
     userId: '1',
     email: `${role.toLowerCase()}@example.com`,
@@ -38,7 +39,7 @@ async function renderLayout(role, initialPath) {
     </MemoryRouter>,
   );
   await waitFor(() => expect(screen.getByText('Page content')).toBeTruthy());
-  await waitFor(() => expect(screen.getByRole('navigation')).toBeTruthy());
+  await waitFor(() => expect(screen.getAllByRole('navigation').length).toBeGreaterThan(0));
 }
 
 function navLinkNames() {
@@ -49,9 +50,9 @@ describe('Layout navigation', () => {
   beforeEach(() => setCsrfToken(null));
   afterEach(() => setCsrfToken(null));
 
-  it('admin sees Dashboard and Audit Logs only (no duplicate Home link)', async () => {
+  it('admin sees Browse Auctions, Dashboard, Users, Sessions, Reference Data, Audit Logs, and Account', async () => {
     await renderLayout('ADMIN', '/admin');
-    expect(navLinkNames()).toEqual(['Dashboard', 'Audit Logs']);
+    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard', 'Users', 'Sessions', 'Reference Data', 'Audit Logs', 'Account']);
     expect(screen.queryByRole('link', { name: /^home$/i })).toBeNull();
   });
 
@@ -73,15 +74,22 @@ describe('Layout navigation', () => {
     expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('seller sees only the Dashboard link', async () => {
+  it('seller sees Browse Auctions, Dashboard, and Account', async () => {
     await renderLayout('SELLER', '/seller');
-    expect(navLinkNames()).toEqual(['Dashboard']);
+    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard', 'Account']);
     expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('href')).toBe('/seller');
   });
 
-  it('bidder sees only the Dashboard link', async () => {
+  it('bidder sees Browse Auctions, Dashboard, and Account', async () => {
     await renderLayout('BIDDER', '/bidder');
-    expect(navLinkNames()).toEqual(['Dashboard']);
+    expect(navLinkNames()).toEqual(['Browse Auctions', 'Dashboard', 'Account']);
     expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('href')).toBe('/bidder');
+  });
+
+  it('shows no Account link to guests while keeping public auction navigation', async () => {
+    await renderLayout(null, '/auctions');
+    expect(screen.getByRole('link', { name: 'Browse Auctions' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Account', exact: true })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Log in' })).toBeTruthy();
   });
 });

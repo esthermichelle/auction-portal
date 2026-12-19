@@ -1,4 +1,6 @@
 import { formatDate, formatMoney } from '../../utils/format.js';
+import { Link } from 'react-router-dom';
+import { PaginationControls } from './PaginationControls.jsx';
 
 function statusIndicatorClass(status) {
   if (status === 'OPEN') return 'status-indicator status-indicator--open';
@@ -49,7 +51,15 @@ export function BrowseAuctions({
   userEligible = true,
   onRegisterRequest,
   onBidRequest,
+  pagination,
+  onPageChange,
 }) {
+  function registrationWindowOpen(session) {
+    const rawStatus = String(session.statusRaw ?? '').toUpperCase();
+    const start = session.startTime ? Date.parse(session.startTime) : NaN;
+    const end = session.endTime ? Date.parse(session.endTime) : NaN;
+    return rawStatus === 'SCHEDULED' && (!Number.isFinite(start) || Date.now() < start) && (!Number.isFinite(end) || Date.now() < end);
+  }
   return (
     <section aria-label="Browse auctions">
       <div className="filter-bar">
@@ -73,6 +83,7 @@ export function BrowseAuctions({
           <option value="CLOSED">Closed</option>
         </select>
       </div>
+      <p className="table-sub">Search and status filters apply to the currently loaded page.</p>
 
       {loading ? (
         <div className="empty-card bidder-loading">Loading sessions…</div>
@@ -100,7 +111,9 @@ export function BrowseAuctions({
             eligibleForSession &&
             userEligible &&
             registered &&
-            session.status === 'OPEN';
+            session.depositStatus === 'HELD' &&
+            session.depositPaymentStatus === 'PAID' &&
+            session.statusRaw === 'LIVE';
           const bidDisabledReason = canBid
             ? ''
             : getBidDisabledReason({
@@ -109,15 +122,19 @@ export function BrowseAuctions({
                 registered,
                 session,
               });
-          const registerDisabledReason =
-            registered || eligibleToRegister
-              ? ''
-              : getRegisterDisabledReason(evaluation, session);
+          const canRegister = eligibleToRegister && registrationWindowOpen(session) && !registered;
+          const registerDisabledReason = registered
+            ? 'Already registered for this session.'
+            : !eligibleToRegister
+              ? getRegisterDisabledReason(evaluation, session)
+              : !registrationWindowOpen(session)
+                ? 'Registration is open only before a SCHEDULED session starts.'
+                : '';
           return (
             <article key={session.sessionId} className="session-card">
               <header className="session-card__header">
                 <div>
-                  <h3 className="session-card__title">{session.title}</h3>
+                  <h3 className="session-card__title"><Link to={`/auctions/${session.sessionId}`}>{session.title}</Link></h3>
                   <p className="session-card__sub">
                     {session.authority} · {session.location}
                   </p>
@@ -152,7 +169,7 @@ export function BrowseAuctions({
                       <span className="lot-tag">{listing.lotNumber}</span>
                       <span className="lot-category">{listing.category}</span>
                     </div>
-                    <h4 className="lot-card__title">{listing.title}</h4>
+                    <h4 className="lot-card__title"><Link to={`/listings/${listing.listingId}`}>{listing.title}</Link></h4>
                     <p className="lot-card__condition">{listing.condition}</p>
                     <dl className="lot-pricing">
                       <div className="lot-pricing__item lot-pricing__item--lead">
@@ -183,14 +200,14 @@ export function BrowseAuctions({
                         <span className="status-indicator status-indicator--open">You are leading</span>
                       ) : (
                         <span className="lot-bids-meta">
-                          Highest bidder: {listing.highestBidderLabel || '—'}
+                          Highest bid is anonymized
                         </span>
                       )}
                       <button
                         type="button"
                         className="btn btn--primary btn--sm"
                         onClick={() => onBidRequest?.(session.sessionId, listing.listingId)}
-                        disabled={!canBid}
+                        disabled={!canBid || listing.status !== 'LIVE'}
                         title={bidDisabledReason || undefined}
                       >
                         Place bid
@@ -206,13 +223,13 @@ export function BrowseAuctions({
                     <button
                       type="button"
                       className="btn btn--gold"
-                      disabled={!eligibleToRegister}
+                      disabled={!canRegister}
                       onClick={() => onRegisterRequest?.(session.sessionId)}
                       title={registerDisabledReason || undefined}
                     >
                       Register for this session
                     </button>
-                    {!eligibleToRegister ? (
+                    {!canRegister ? (
                       <p className="session-register-hint">{registerDisabledReason}</p>
                     ) : null}
                   </>
@@ -224,6 +241,7 @@ export function BrowseAuctions({
           );
         })}
       </div>
+      <PaginationControls pagination={pagination} onPageChange={onPageChange} label="Auction sessions" />
     </section>
   );
 }

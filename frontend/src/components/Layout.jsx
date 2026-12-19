@@ -10,6 +10,9 @@ function navLinksForRole(role) {
     case 'ADMIN':
       return [
         { to: '/admin', label: 'Dashboard', end: true },
+        { to: '/admin/users', label: 'Users', end: true },
+        { to: '/admin/sessions', label: 'Sessions', end: true },
+        { to: '/admin/reference-data', label: 'Reference Data', end: true },
         { to: '/admin/audit-logs', label: 'Audit Logs', end: true },
       ];
     case 'SELLER':
@@ -40,34 +43,52 @@ export function Layout({ children }) {
     }
   }
 
-  const links = navLinksForRole(user?.userRole);
+  const links = user
+    ? [
+        ...navLinksForRole(user.userRole),
+        { to: '/account', label: 'Account', end: true },
+      ]
+    : [];
 
   return (
     <div className="app-shell">
       <EgyptFlagStripe />
       <header className="site-header">
         <PortalBrand compact />
-        <span className="app-user">
-          {user?.email ? <span>{user.email} · </span> : null}
-          <span>{user?.userRole ?? ''}</span>
-          <button
-            type="button"
-            onClick={() => setConfirmingLogout(true)}
-            disabled={loggingOut}
-          >
-            Log out
-          </button>
-        </span>
+        {user ? (
+          <span className="app-user">
+            {user.email ? <span>{user.email} · </span> : null}
+            <span>{user.userRole ?? ''}</span>
+            <button
+              type="button"
+              onClick={() => setConfirmingLogout(true)}
+              disabled={loggingOut}
+            >
+              Log out
+            </button>
+          </span>
+        ) : (
+          <nav className="app-user" aria-label="Account">
+            <NavLink to="/login">Log in</NavLink>
+            <NavLink to="/register">Register</NavLink>
+          </nav>
+        )}
       </header>
-      {links.length > 0 ? (
-        <nav className="app-nav" aria-label="Primary">
-          {links.map((link) => (
-            <NavLink key={link.to} to={link.to} end={link.end} className="app-nav-link">
-              {link.label}
-            </NavLink>
-          ))}
-        </nav>
-      ) : null}
+      <nav className="app-nav" aria-label="Primary">
+        <NavLink to="/auctions" className="app-nav-link">
+          Browse Auctions
+        </NavLink>
+        {links.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            end={link.end}
+            className="app-nav-link"
+          >
+            {link.label}
+          </NavLink>
+        ))}
+      </nav>
       <main className="app-main">
         <StatusBanners />
         {children}

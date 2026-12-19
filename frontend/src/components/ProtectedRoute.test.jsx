@@ -34,9 +34,36 @@ function renderRoutes() {
   );
 }
 
+function renderAccountRoute() {
+  return render(
+    <MemoryRouter initialEntries={['/account']}>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<div>Account login marker</div>} />
+          <Route
+            path="/account"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN', 'SELLER', 'BIDDER']}>
+                <Layout><div>Protected account content</div></Layout>
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+}
+
 describe('ProtectedRoute and role guards', () => {
   beforeEach(() => setCsrfToken(null));
   afterEach(() => setCsrfToken(null));
+
+  it('requires an authenticated role to view /account', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'Authentication required' })));
+    renderAccountRoute();
+    await waitFor(() => expect(screen.getByText('Account login marker')).toBeTruthy());
+    expect(screen.queryByText('Protected account content')).toBeNull();
+  });
 
   it('redirects unauthenticated visitors to /login', async () => {
     vi.stubGlobal(

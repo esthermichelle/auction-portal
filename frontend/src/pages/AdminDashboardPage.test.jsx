@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { AdminDashboardPage } from "./AdminDashboardPage.jsx";
 import { resetAdminMock } from "../api/adminMock.js";
+import { MemoryRouter } from 'react-router-dom';
 
 beforeEach(() => {
   vi.stubEnv("VITE_ADMIN_MOCK", "true");
@@ -24,8 +25,14 @@ afterEach(() => {
 });
 
 describe("AdminDashboardPage", () => {
+  it('links to users, sessions, and reference data workspaces', async () => {
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Users' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sessions' }).getAttribute('href')).toBe('/admin/sessions');
+    expect(screen.getByRole('link', { name: 'Reference Data' }).getAttribute('href')).toBe('/admin/reference-data');
+  });
   it("requires confirmation before closing a live auction session", async () => {
-    render(<AdminDashboardPage />);
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
     const closeButtons = await screen.findAllByRole("button", {
       name: "Close session",
     });
@@ -43,7 +50,7 @@ describe("AdminDashboardPage", () => {
   });
 
   it("approves escalated wins only after confirmation", async () => {
-    render(<AdminDashboardPage />);
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
     fireEvent.click(screen.getByRole("tab", { name: "Escalated Approvals" }));
     const approveButtons = await screen.findAllByRole("button", {
       name: /Approve win on behalf of seller/,
@@ -62,7 +69,7 @@ describe("AdminDashboardPage", () => {
   });
 
   it("processes defaults and reports nothing on repeat execution", async () => {
-    render(<AdminDashboardPage />);
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
     fireEvent.click(screen.getByRole("tab", { name: "Overdue Defaults" }));
     await screen.findByText(/2019 Nissan Sunny Fleet Lot/);
 
@@ -86,7 +93,7 @@ describe("AdminDashboardPage", () => {
   });
 
   it("requires a reason before rejecting bidder verification", async () => {
-    render(<AdminDashboardPage />);
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
     fireEvent.click(screen.getByRole("tab", { name: "Users & Verification" }));
     const rejectButtons = await screen.findAllByRole("button", {
       name: "Reject verification",
@@ -111,7 +118,7 @@ describe("AdminDashboardPage", () => {
   });
 
   it("filters audit logs by action type", async () => {
-    render(<AdminDashboardPage />);
+    render(<MemoryRouter><AdminDashboardPage /></MemoryRouter>);
     fireEvent.click(screen.getByRole("tab", { name: "Audit Logs" }));
 
     const auditTable = await screen.findByRole("table");

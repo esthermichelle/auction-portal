@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { BidderDashboardPage } from './BidderDashboardPage.jsx';
 import { AuthContext } from '../context/AuthContext.jsx';
 import { resetBidderMock } from '../api/bidderMock.js';
+import { MemoryRouter } from 'react-router-dom';
 
 const user = {
   userId: '1',
@@ -23,22 +24,24 @@ function jsonResponse(body, status = 200) {
 }
 
 function renderDashboard() {  return render(
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading: false,
-        isAuthenticated: true,
-        isDefaulted: false,
-        isDealerTaxExpired: false,
-        sessionError: '',
-        login: vi.fn(),
-        register: vi.fn(),
-        logout: vi.fn(),
-        refreshSession: vi.fn(),
-      }}
-    >
-      <BidderDashboardPage />
-    </AuthContext.Provider>,
+    <MemoryRouter>
+      <AuthContext.Provider
+        value={{
+          user,
+          isLoading: false,
+          isAuthenticated: true,
+          isDefaulted: false,
+          isDealerTaxExpired: false,
+          sessionError: '',
+          login: vi.fn(),
+          register: vi.fn(),
+          logout: vi.fn(),
+          refreshSession: vi.fn(),
+        }}
+      >
+        <BidderDashboardPage />
+      </AuthContext.Provider>
+    </MemoryRouter>,
   );
 }
 
@@ -121,6 +124,14 @@ describe('BidderDashboardPage', () => {
   });
 
   it('opens the registration dialog, shows eligibility and deposit, and confirms registration', async () => {
+    const { mockBidderApi } = await import('../api/bidderMock.js');
+    vi.spyOn(mockBidderApi, 'fetchAuctionSessions').mockResolvedValue([{
+      sessionId: 'SES-2026-019', title: 'Scheduled session', authority: 'Authority', location: 'Yard',
+      status: 'UPCOMING', statusRaw: 'SCHEDULED', startTime: new Date(Date.now() + 60000).toISOString(),
+      endTime: new Date(Date.now() + 120000).toISOString(), depositRequired: 100, registered: false, items: [],
+    }]);
+    vi.spyOn(mockBidderApi, 'fetchMyDeposits').mockResolvedValue([]);
+    vi.spyOn(mockBidderApi, 'registerForSession').mockResolvedValue({ status: 'REGISTERED' });
     renderDashboard();
 
     const registerButtons = await screen.findAllByText('Register for this session');
@@ -129,18 +140,14 @@ describe('BidderDashboardPage', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Register for session')).toBeTruthy();
     expect(within(dialog).getByText('Required refundable deposit')).toBeTruthy();
-    expect(
-      within(dialog).getByText(/Session is OPEN for registration/),
-    ).toBeTruthy();
+    expect(within(dialog).getByText('Scheduled session')).toBeTruthy();
 
     fireEvent.click(within(dialog).getByText('Confirm Registration'));
 
     await waitFor(() => {
       expect(screen.queryByText('Register for session')).toBeNull();
     });
-    // Switch to the deposits tab to confirm the new HELD deposit exists.
-    fireEvent.click(screen.getByRole('tab', { name: 'Deposits' }));
-    expect(await screen.findByText('DEP-REF-1005')).toBeTruthy();
+    expect(mockBidderApi.registerForSession).toHaveBeenCalledWith('SES-2026-019', user);
   });
 
   it('keeps every keystroke in the search input while debouncing the query', async () => {
@@ -160,8 +167,7 @@ describe('BidderDashboardPage', () => {
   it('disables Place bid for unregistered and upcoming sessions', async () => {
     renderDashboard();
     const buttons = await screen.findAllByText('Place bid');
-    // SES-2026-014 (registered, OPEN): enabled. SES-2026-019 (unregistered)
-    // and SES-2026-022 (unregistered, UPCOMING): disabled.
+    // LIVE session listings allow bids only for the registered bidder.
     expect(buttons[0].disabled).toBe(false);
     expect(buttons[1].disabled).toBe(false);
     expect(buttons[2].disabled).toBe(true);
@@ -214,10 +220,12 @@ describe('BidderDashboardPage', () => {
     // KPI counts only approved unpaid wins (WIN-9002), not the pending one.
     expect(screen.getByText('1 approved & unpaid')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('Pay Now'));
+    expect(screen.getByText('30% Down Payment')).toBeTruthy();
+    expect(screen.getByText('70% Final Balance')).toBeTruthy();
+    fireEvent.click(screen.getAllByText('Pay installment')[0]);
 
-    expect(await screen.findByText('Pay for win')).toBeTruthy();
-    expect(screen.getByText('Balance due')).toBeTruthy();
+    expect(await screen.findByText('Pay installment', { selector: 'h2' })).toBeTruthy();
+    expect(screen.getByText(/Simulated payment \(ledger only/)).toBeTruthy();
   });
 
   it('shows release passes with a demo watermark in mock mode', async () => {
@@ -240,59 +248,13 @@ describe('BidderDashboardPage', () => {
     expect(screen.getByText('DEP-REF-1001')).toBeTruthy();
   });
 
-  it('ignores an older slow session fetch that resolves after a filter change', async () => {
-    const { mockBidderApi } = await import('../api/bidderMock.js');
-    const pending = [];
-    const spy = vi
-      .spyOn(mockBidderApi, 'fetchAuctionSessions')
-      .mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            pending.push(resolve);
-          }),
-      );
-
+  it('filters the loaded server page locally without refetching on filter changes', async () => {
     renderDashboard();
-    await waitFor(() => expect(pending.length).toBe(1));
-
-    fireEvent.change(screen.getByLabelText(/filter sessions by status/i), {
-      target: { value: 'OPEN' },
-    });
-    await waitFor(() => expect(pending.length).toBe(2));
-
-    // The newer filtered request resolves first.
-    pending[1]([
-      {
-        sessionId: 'NEW-1',
-        title: 'Newest Open Session',
-        status: 'OPEN',
-        authority: 'A',
-        location: 'L',
-        depositRequired: 0,
-        registered: true,
-        items: [],
-      },
-    ]);
-    expect(await screen.findByText('Newest Open Session')).toBeTruthy();
-
-    // The stale request resolves last and must not overwrite newer results.
-    pending[0]([
-      {
-        sessionId: 'OLD-1',
-        title: 'Stale Old Session',
-        status: 'OPEN',
-        authority: 'A',
-        location: 'L',
-        depositRequired: 0,
-        registered: true,
-        items: [],
-      },
-    ]);
-    await waitFor(() =>
-      expect(screen.queryByText('Stale Old Session')).toBeNull(),
-    );
-    expect(screen.getByText('Newest Open Session')).toBeTruthy();
-    spy.mockRestore();
+    const input = await screen.findByLabelText(/search sessions/i);
+    fireEvent.change(screen.getByLabelText(/filter sessions by status/i), { target: { value: 'OPEN' } });
+    fireEvent.change(input, { target: { value: 'Customs' } });
+    expect(input.value).toBe('Customs');
+    expect(screen.getByText(/filters apply to the currently loaded page/i)).toBeTruthy();
   });
 
   it('refreshes sessions after a bid using the current filters', async () => {
@@ -312,11 +274,11 @@ describe('BidderDashboardPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(1));
     const lastFilters = spy.mock.calls[spy.mock.calls.length - 1][0];
-    expect(lastFilters).toEqual({ search: '', status: 'ALL' });
+    expect(lastFilters).toBeUndefined();
     spy.mockRestore();
   });
 
-  it('lazy-loads live secondary tabs on the default Browse view', async () => {
+  it('loads secondary bidder datasets on initial mount', async () => {
     vi.stubEnv('VITE_BIDDER_MOCK', 'false');
     const fetchMock = vi.fn(async (url) => {
       const u = String(url);
@@ -329,26 +291,15 @@ describe('BidderDashboardPage', () => {
 
     renderDashboard();
 
-    await waitFor(() => {
-      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
-      expect(urls.some((u) => u.includes('/api/sessions'))).toBe(true);
-      expect(
-        urls.some((u) => u.includes('/api/users/me/participations')),
-      ).toBe(true);
-    });
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(4));
 
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
     expect(
-      urls.every(
-        (u) =>
-          u.includes('/api/sessions') ||
-          u.includes('/api/users/me/participations'),
-      ),
+      urls.some((u) => u.includes('/api/users/me/wins')),
     ).toBe(true);
-    expect(screen.getAllByText('Open tab to load').length).toBe(3);
-
-    // The unimplemented endpoint is only called once its tab is opened.
+    expect(urls.some((u) => u.includes('/api/users/me/release-passes'))).toBe(true);
+    expect(urls.some((u) => u.includes('/api/users/me/participations'))).toBe(true);
     fireEvent.click(screen.getByRole('tab', { name: 'My Wins & Payments' }));
-    expect(await screen.findByText(/not implemented/i)).toBeTruthy();
+    expect(await screen.findByText('No wins yet.')).toBeTruthy();
   });
 });

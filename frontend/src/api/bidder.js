@@ -1,4 +1,4 @@
-import { apiRequest } from './client.js';
+import { apiRequest, buildQueryString, normalizePagination } from './client.js';
 
 // ---------------------------------------------------------------------------
 // Mock mode detection.
@@ -40,14 +40,6 @@ export class ApiNotImplementedError extends Error {
   }
 }
 
-function notImplemented(endpoint) {
-  return new ApiNotImplementedError(
-    `${endpoint} is not implemented by the current backend. ` +
-      'Bidder dashboard functionality in mock mode is simulated and no real ' +
-      'transaction is performed.',
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Session status mapping.
 //
@@ -56,14 +48,6 @@ function notImplemented(endpoint) {
 // Presentation statuses used by the bidder UI:
 //   SCHEDULED -> UPCOMING, LIVE -> OPEN, CLOSED/CANCELLED/SUSPENDED -> CLOSED
 // ---------------------------------------------------------------------------
-
-const NON_JOINABLE_RAW_STATUSES = new Set([
-  'DRAFT',
-  'PENDING_APPROVAL',
-  'SUSPENDED',
-  'CLOSED',
-  'CANCELLED',
-]);
 
 export function sessionDisplayStatus(status) {
   const value = String(status || '').toUpperCase();
@@ -81,7 +65,34 @@ export function sessionDisplayStatus(status) {
 
 export function sessionAcceptsRegistrations(status) {
   const value = String(status || '').toUpperCase();
-  return ['SCHEDULED', 'LIVE', 'OPEN', 'UPCOMING'].includes(value);
+  return value === 'SCHEDULED';
+}
+
+export function isDealerTaxCardExpired(user, nowMs = Date.now()) {
+  if (user?.bidderType !== 'DEALER' || !user?.taxCardExpiryDate) return false;
+  const expiryMs = Date.parse(user.taxCardExpiryDate);
+  return Number.isFinite(expiryMs) && expiryMs < nowMs;
+}
+
+export function getRegistrationEligibility(session, user, participation, nowMs = Date.now()) {
+  if (!user || user.userRole !== 'BIDDER') return { allowed: false, reason: 'Bidder account required.' };
+  if (user.accountStatus === 'DEFAULTED') return { allowed: false, reason: 'Defaulted accounts are read-only.' };
+  if (user.accountStatus !== 'ACTIVE') return { allowed: false, reason: 'Account must be ACTIVE to register.' };
+  if (user.verificationStatus !== 'VERIFIED') return { allowed: false, reason: 'Account verification must be VERIFIED.' };
+  if (isDealerTaxCardExpired(user, nowMs)) return { allowed: false, reason: 'Dealer tax card has expired. Resubmit verification in Account.' };
+  if (participation) return { allowed: false, reason: 'Already registered for this session.' };
+  const status = String(session?.statusRaw ?? session?.sessionStatus ?? session?.status ?? '').toUpperCase();
+  const startMs = session?.startTime ? Date.parse(session.startTime) : NaN;
+  const endMs = session?.endTime ? Date.parse(session.endTime) : NaN;
+  if (status !== 'SCHEDULED') return { allowed: false, reason: 'Registration is open only while the session is SCHEDULED.' };
+  if (Number.isFinite(startMs) && nowMs >= startMs) return { allowed: false, reason: 'Registration closed once the session start time passed.' };
+  if (Number.isFinite(endMs) && nowMs >= endMs) return { allowed: false, reason: 'This session has already ended.' };
+  return { allowed: true, reason: '' };
+}
+
+export function canSettleInstallment(user, installment) {
+  if (user?.accountStatus !== 'ACTIVE') return false;
+  return ['PENDING', 'UNPAID', 'DUE'].includes(String(installment?.paymentStatus ?? '').toUpperCase());
 }
 
 export function parseTaxCardExpiryUtc(raw) {
@@ -190,23 +201,6 @@ export function evaluateBidderEligibility(user, session) {
     });
   }
 
-  const rawStatus = String(
-    session?.statusRaw ?? session?.status ?? '',
-  ).toUpperCase();
-  const sessionJoinable =
-    !session ||
-    (!NON_JOINABLE_RAW_STATUSES.has(rawStatus) &&
-      sessionAcceptsRegistrations(rawStatus));
-  if (session) {
-    checks.push({
-      key: 'sessionStatus',
-      passed: sessionJoinable,
-      reason: sessionJoinable
-        ? `Session is ${session.status} for registration.`
-        : `Session is ${session.status} and no longer accepting registrations.`,
-    });
-  }
-
   return {
     eligible: checks.every((check) => check.passed),
     checks,
@@ -252,6 +246,7 @@ function normalizeListing(listing, index) {
     listingId,
     lotId,
     itemId,
+    status: String(listing?.listingStatus ?? listing?.status ?? '').toUpperCase(),
     lotNumber: listing?.lotNumber ? String(listing.lotNumber) : `Lot #${index + 1}`,
     title: listing?.title ? String(listing.title) : `Listing ${listingId}`,
     category: listing?.category ? String(listing.category) : listing?.lotType ? String(listing.lotType) : 'General',
@@ -290,6 +285,8 @@ export function normalizeSession(raw) {
     sessionType: sessionType ? String(sessionType).toUpperCase() : null,
     status: sessionDisplayStatus(status),
     statusRaw: status ? String(status) : null,
+    startTime: raw.startTime ?? raw.start_time ?? null,
+    endTime: raw.endTime ?? raw.end_time ?? null,
     endsAt,
     depositRequired: depositRequired === null || depositRequired === undefined ? null : toNumber(depositRequired),
     allowedBidderTypes: resolveAllowedBidderTypes(raw),
@@ -413,100 +410,103 @@ export function normalizeParticipation(raw) {
   const refundStatus =
     registration.refundStatus ?? registration.refund_status ?? raw.refundStatus ?? null;
   return {
+    ...raw,
     sessionId,
     status: 'REGISTERED',
     userId: registration.bidderId ?? registration.userId ?? raw.userId ?? null,
     refundStatus: refundStatus ? String(refundStatus) : null,
     depositStatus: refundStatus ? String(refundStatus) : null,
+    paymentStatus: raw.payment?.paymentStatus ?? raw.payment?.payment_status ?? null,
   };
 }
 
-const MAX_PAGINATION_PAGES = 10;
-
-async function fetchAllPages(basePath, extractItems, maxPages = MAX_PAGINATION_PAGES) {
-  const all = [];
-  for (let page = 1; page <= maxPages; page += 1) {
-    const separator = basePath.includes('?') ? '&' : '?';
-    const body = await apiRequest(`${basePath}${separator}page=${page}&limit=100`);
-    const items = extractItems(body);
-    all.push(...items);
-    if (!body?.pagination?.hasNextPage) {
-      break;
-    }
-  }
-  return all;
+function rowsFrom(response, primaryKey) {
+  if (Array.isArray(response?.[primaryKey])) return response[primaryKey];
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.items)) return response.items;
+  return Array.isArray(response) ? response : [];
 }
 
-export async function fetchMyParticipations() {
+export function normalizeBidderWin(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const installments = Array.isArray(raw.installments)
+    ? raw.installments.map((item) => ({
+        paymentId: toId(item.paymentId ?? item.payment_id),
+        paymentType: item.paymentType ?? item.payment_type,
+        paymentStatus: String(item.paymentStatus ?? item.payment_status ?? 'PENDING').toUpperCase(),
+        amount: item.amount,
+        dueDate: item.dueDate ?? item.due_date ?? null,
+        paymentDate: item.paymentDate ?? item.payment_date ?? null,
+        transactionReference: item.transactionReference ?? item.transaction_reference ?? null,
+      }))
+    : [];
+  const status = String(raw.listingStatus ?? raw.listing_status ?? '').toUpperCase();
+  return {
+    ...raw,
+    winId: toId(raw.winId ?? raw.listingId ?? raw.listing_id),
+    listingId: toId(raw.listingId ?? raw.listing_id ?? raw.winId),
+    itemTitle: raw.itemTitle ?? raw.lotTitle ?? raw.lotType ?? `Listing ${raw.listingId ?? raw.listing_id ?? ''}`,
+    sessionTitle: raw.sessionTitle ?? `Auction session ${raw.sessionId ?? raw.session_id ?? ''}`,
+    winningBid: raw.winningPrice ?? raw.winning_price ?? raw.winningBid ?? 0,
+    sellerApproval: raw.sellerApproval ?? raw.approvalStatus ?? raw.approval_status ?? (status === 'PENDING_APPROVAL' ? 'PENDING_APPROVAL' : 'APPROVED'),
+    listingStatus: status,
+    paymentStatus: installments.length && installments.every((item) => item.paymentStatus === 'PAID') ? 'PAID' : 'PENDING',
+    balanceDue: installments.filter((item) => item.paymentStatus !== 'PAID').reduce((sum, item) => sum + Number(item.amount || 0), 0),
+    installments,
+  };
+}
+
+export function normalizeDeposit(raw) {
+  const participation = normalizeParticipation(raw);
+  if (!participation) return null;
+  const payment = raw.payment ?? {};
+  return {
+    depositId: toId(payment.paymentId ?? payment.payment_id ?? participation.sessionId),
+    sessionId: participation.sessionId,
+    reference: payment.transactionReference ?? payment.transaction_reference ?? '',
+    amount: payment.amount ?? raw.session?.depositAmount ?? raw.session?.deposit_amount ?? 0,
+    status: participation.refundStatus ?? 'HELD',
+    paymentStatus: payment.paymentStatus ?? payment.payment_status ?? null,
+    lastUpdated: payment.paymentDate ?? payment.payment_date ?? raw.registration?.registerDate ?? null,
+  };
+}
+
+export async function fetchMyParticipations({ page = 1, limit = 20, signal } = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
-    if (typeof mock.fetchMyParticipations === 'function') {
-      return mock.fetchMyParticipations();
-    }
-    return [];
+    const data = typeof mock.fetchMyParticipations === 'function' ? await mock.fetchMyParticipations() : [];
+    return { items: data.map(normalizeParticipation).filter(Boolean), pagination: normalizePagination(null, page, limit, data.length) };
   }
-  // Real backend: GET /api/users/me/participations?page&limit returns
-  // { items: [...], pagination } (participations.routes.js/service.js).
-  const rawList = await fetchAllPages('/api/users/me/participations', (body) =>
-    Array.isArray(body?.items)
-      ? body.items
-      : Array.isArray(body?.data)
-        ? body.data
-        : Array.isArray(body)
-          ? body
-          : [],
-  );
-  return rawList.map(normalizeParticipation).filter(Boolean);
+  const response = await apiRequest(`/api/users/me/participations${buildQueryString({ page, limit })}`, { signal });
+  const items = rowsFrom(response, 'items').map(normalizeParticipation).filter(Boolean);
+  return { items, pagination: normalizePagination(response?.pagination, page, limit, items.length) };
 }
 
 export async function fetchAuctionSessions(filters = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
-    return mock.fetchAuctionSessions(filters);
+    const all = await mock.fetchAuctionSessions();
+    const filtered = sessionsMatchFilters(all, filters);
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 20;
+    const data = filtered.slice((page - 1) * limit, page * limit);
+    return { data, pagination: normalizePagination({ page, limit, totalItems: filtered.length }, page, limit, data.length) };
   }
 
-  // The live backend exposes GET /api/sessions (paginated). Status and search
-  // filtering are applied on the normalized data because the route has no
-  // such query parameters.
-  const rawList = await fetchAllPages('/api/sessions', (body) =>
-    Array.isArray(body?.data)
-      ? body.data
-      : Array.isArray(body)
-        ? body
-        : [],
-  );
-  const sessions = rawList.map(normalizeSession).filter(Boolean);
-  // Merge the bidder's own participations (registration + refund status)
-  // in one request instead of per-session participation calls. A failure
-  // here must not suppress the session list itself.
-  try {
-    const participations = await fetchMyParticipations();
-    if (Array.isArray(participations) && participations.length) {
-      const bySession = new Map(
-        participations.filter(Boolean).map((p) => [String(p.sessionId), p]),
-      );
-      for (const session of sessions) {
-        const participation = bySession.get(String(session.sessionId));
-        if (participation) {
-          session.registered = true;
-          session.depositStatus =
-            participation.refundStatus ?? participation.depositStatus ?? session.depositStatus;
-        }
-      }
-    }
-  } catch {
-    // Registration state is best-effort enrichment of the session list.
-  }
-  return sessionsMatchFilters(sessions, filters);
+  const { page = 1, limit = 20, signal } = filters;
+  const response = await apiRequest(`/api/sessions${buildQueryString({ page, limit })}`, { signal });
+  const sessions = rowsFrom(response, 'data').map(normalizeSession).filter(Boolean);
+  return { data: sessions, pagination: normalizePagination(response?.pagination, page, limit, sessions.length) };
 }
 
-export async function fetchSessionParticipation(sessionId) {
+export async function fetchSessionParticipation(sessionId, { signal } = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
     return mock.fetchSessionParticipation(sessionId);
   }
   return apiRequest(
     `/api/sessions/${encodeURIComponent(sessionId)}/participation`,
+    { signal },
   );
 }
 
@@ -542,34 +542,62 @@ export async function placeBid(sessionId, listingId, amount, user, options = {})
   );
 }
 
-export async function fetchMyWins() {
+export async function fetchMyWins({ page = 1, limit = 20, listingStatus, signal } = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
-    return mock.fetchMyWins();
+    const wins = await mock.fetchMyWins();
+    return { data: wins.map(normalizeBidderWin).filter(Boolean), pagination: normalizePagination(null, page, limit, wins.length) };
   }
-  throw notImplemented('GET /api/bidder/wins');
+  const response = await apiRequest(`/api/users/me/wins${buildQueryString({ page, limit, listingStatus })}`, { signal });
+  const rows = rowsFrom(response, 'data').map(normalizeBidderWin).filter(Boolean);
+  return { data: rows, pagination: normalizePagination(response?.pagination, page, limit, rows.length) };
 }
 
-export async function payForWin(winId, paymentDetails) {
+export async function fetchPaymentDetail(paymentId, { signal } = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
-    return mock.payForWin(winId, paymentDetails);
+    return mock.fetchPaymentDetail(paymentId);
   }
-  throw notImplemented('POST /api/payments');
+  return apiRequest(`/api/payments/${encodeURIComponent(paymentId)}`, { signal });
 }
 
-export async function fetchMyReleasePasses() {
+export async function payInstallment(paymentId) {
   if (isMockMode()) {
     const mock = await loadMockApi();
-    return mock.fetchMyReleasePasses();
+    return mock.payInstallment(paymentId);
   }
-  throw notImplemented('GET /api/release-passes');
+  return apiRequest(`/api/payments/${encodeURIComponent(paymentId)}/pay`, { method: 'POST' });
 }
 
-export async function fetchMyDeposits() {
+export async function fetchMyReleasePasses({ page = 1, limit = 20, signal } = {}) {
   if (isMockMode()) {
     const mock = await loadMockApi();
-    return mock.fetchMyDeposits();
+    const data = await mock.fetchMyReleasePasses();
+    return { data, pagination: normalizePagination(null, page, limit, data.length) };
   }
-  throw notImplemented('GET /api/deposits');
+  const response = await apiRequest(`/api/users/me/release-passes${buildQueryString({ page, limit })}`, { signal });
+  const data = rowsFrom(response, 'data').map((pass) => ({
+    ...pass,
+    verificationCode: pass.verificationCode ?? pass.releasePassCode ?? null,
+    status: pass.status ?? pass.releaseStatus ?? null,
+    passNumber: pass.passNumber ?? pass.releasePassId ?? null,
+  }));
+  return { data, pagination: normalizePagination(response?.pagination, page, limit, data.length) };
+}
+
+export async function fetchMyDeposits(options = {}) {
+  if (isMockMode()) {
+    const mock = await loadMockApi();
+    const all = await mock.fetchMyDeposits();
+    const page = options.page ?? 1;
+    const limit = options.limit ?? 20;
+    const data = all.slice((page - 1) * limit, page * limit);
+    return { data, pagination: normalizePagination({ page, limit, totalItems: all.length }, page, limit, data.length) };
+  }
+  const result = await fetchMyParticipations(options);
+  return { data: result.items.map(normalizeDeposit).filter(Boolean), pagination: result.pagination };
+}
+
+export async function fetchListingReleasePass(listingId, { signal } = {}) {
+  return apiRequest(`/api/listings/${encodeURIComponent(listingId)}/release-pass`, { signal });
 }

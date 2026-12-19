@@ -1,9 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { Layout } from './components/Layout.jsx';
-import { LoadingState } from './components/LoadingState.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
-import { homePathForRole, useAuth } from './context/AuthContext.jsx';
 
 import { AuditLogsPage } from './pages/AuditLogsPage.jsx';
 import { AdminDashboardPage } from './pages/AdminDashboardPage.jsx';
@@ -12,6 +10,14 @@ import { SellerDashboardPage } from './pages/SellerDashboardPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
 import { RegisterPage } from './pages/RegisterPage.jsx';
 import { UnauthorizedPage } from './pages/UnauthorizedPage.jsx';
+import { PublicAuctionsPage } from './pages/PublicAuctionsPage.jsx';
+import { SessionDetailPage } from './pages/SessionDetailPage.jsx';
+import { ListingDetailPage } from './pages/ListingDetailPage.jsx';
+import { AccountPage } from './pages/AccountPage.jsx';
+import { AdminReferenceDataPage } from './pages/AdminReferenceDataPage.jsx';
+import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
+import { AdminSessionsPage } from './pages/AdminSessionsPage.jsx';
+import { AdminSessionDetailPage } from './pages/AdminSessionDetailPage.jsx';
 
 function AdminDashboard() {
   return (
@@ -53,18 +59,46 @@ function AdminAuditLogs() {
   );
 }
 
-function HomeRedirect() {
-  const { isAuthenticated, isLoading, user } = useAuth();
+function AdminReferenceData() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout><AdminReferenceDataPage /></Layout>
+    </ProtectedRoute>
+  );
+}
 
-  if (isLoading) {
-    return <LoadingState label="Restoring your session…" />;
-  }
+function AdminUsers() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout><AdminUsersPage /></Layout>
+    </ProtectedRoute>
+  );
+}
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
+function AdminSessions() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout><AdminSessionsPage /></Layout>
+    </ProtectedRoute>
+  );
+}
 
-  return <Navigate to={homePathForRole(user?.userRole)} replace />;
+function AdminSessionDetail() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN']}>
+      <Layout><AdminSessionDetailPage /></Layout>
+    </ProtectedRoute>
+  );
+}
+
+function Account() {
+  return (
+    <ProtectedRoute allowedRoles={['ADMIN', 'SELLER', 'BIDDER']}>
+      <Layout>
+        <AccountPage />
+      </Layout>
+    </ProtectedRoute>
+  );
 }
 
 export function App() {
@@ -73,7 +107,15 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
-      <Route path="/" element={<HomeRedirect />} />
+      <Route path="/" element={<Layout><PublicAuctionsPage /></Layout>} />
+      <Route path="/auctions" element={<Layout><PublicAuctionsPage /></Layout>} />
+      <Route path="/auctions/:sessionId" element={<Layout><SessionDetailPage /></Layout>} />
+      <Route path="/listings/:listingId" element={<Layout><ListingDetailPage /></Layout>} />
+      <Route path="/account" element={<Account />} />
+      <Route path="/admin/reference-data" element={<AdminReferenceData />} />
+      <Route path="/admin/users" element={<AdminUsers />} />
+      <Route path="/admin/sessions" element={<AdminSessions />} />
+      <Route path="/admin/sessions/:sessionId" element={<AdminSessionDetail />} />
       <Route path="/bidder" element={<BidderDashboard />} />
       <Route path="/seller" element={<SellerDashboard />} />
       <Route path="/admin/audit-logs" element={<AdminAuditLogs />} />

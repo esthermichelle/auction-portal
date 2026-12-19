@@ -17,10 +17,29 @@ import {
   suspendSession,
   updateBidderVerification,
   updateUserAccountStatus,
+  fetchStorageSites,
+  fetchStorageSiteById,
+  createStorageSite,
+  updateStorageSite,
+  deleteStorageSite,
+  fetchGovernmentBodies,
+  fetchGovernmentBodyById,
+  createGovernmentBody,
+  updateGovernmentBody,
+  deleteGovernmentBody,
+  fetchAdminUsersPage,
+  createAdminUser,
+  createSellerUser,
+  ALLOWED_ACCOUNT_STATUS_TRANSITIONS,
+  getAllowedStatusTargets,
+  getAllowedVerificationActions,
 } from './admin.js';
 import { mockAdminApi, resetAdminMock } from './adminMock.js';
 
-vi.mock('./client.js', () => ({ apiRequest: vi.fn() }));
+vi.mock('./client.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  apiRequest: vi.fn(),
+}));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -194,5 +213,63 @@ describe('admin API mock endpoints', () => {
 
     expect(result.data).toHaveLength(1);
     expect(result.data[0].logId).toBe(targetLog.logId);
+  });
+});
+
+describe('Phase 4A adapter helpers', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_ADMIN_MOCK', 'false');
+    apiRequest.mockResolvedValue({ data: [], pagination: { page: 1, limit: 20, totalItems: 0, totalPages: 1 } });
+  });
+
+  it('supports storage site CRUD contracts', async () => {
+    await fetchStorageSites({ page: 2, limit: 10 });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/storage-sites?page=2&limit=10', { signal: undefined });
+    await fetchStorageSiteById('4');
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/storage-sites/4', { signal: undefined });
+    await createStorageSite({ yardName: 'Yard', location: 'Cairo' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/storage-sites', { method: 'POST', body: { yardName: 'Yard', location: 'Cairo' } });
+    await updateStorageSite('4', { location: 'Giza' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/storage-sites/4', { method: 'PATCH', body: { location: 'Giza' } });
+    await deleteStorageSite('4');
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/storage-sites/4', { method: 'DELETE' });
+  });
+
+  it('supports government body CRUD and explicit null clearing', async () => {
+    await fetchGovernmentBodies({ page: 1, limit: 20 });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/government-bodies?page=1&limit=20', { signal: undefined });
+    await fetchGovernmentBodyById('5');
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/government-bodies/5', { signal: undefined });
+    await createGovernmentBody({ bodyName: 'Authority', contactInformation: '' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/government-bodies', { method: 'POST', body: { bodyName: 'Authority', contactInformation: null } });
+    await updateGovernmentBody('5', { bodyName: 'Authority', contactInformation: '' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/government-bodies/5', { method: 'PATCH', body: { bodyName: 'Authority', contactInformation: null } });
+    await deleteGovernmentBody('5');
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/government-bodies/5', { method: 'DELETE' });
+  });
+
+  it('returns paginated users and passes staff passwords without trimming', async () => {
+    apiRequest.mockResolvedValue({ data: [{ userId: '9', userRole: 'ADMIN' }], pagination: { page: 3, limit: 5, totalItems: 12, totalPages: 3 } });
+    const result = await fetchAdminUsersPage({ page: 3, limit: 5, userRole: 'ADMIN', search: ' ops ' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/users?page=3&limit=5&userRole=ADMIN&search=ops', { signal: undefined });
+    expect(result.pagination.totalItems).toBe(12);
+    const adminPayload = { email: 'a@b.co', username: 'admin1', password: ' 12345678901 ', fname: 'A', minit: null, lname: 'B', nationalId: '12345678901234', department: 'Ops', reason: null };
+    await createAdminUser(adminPayload);
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/users/admins', { method: 'POST', body: adminPayload });
+    const sellerPayload = { ...adminPayload, employeeCode: 'E1' };
+    await createSellerUser(sellerPayload);
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/users/sellers', { method: 'POST', body: sellerPayload });
+  });
+
+  it('enforces account transitions, ADMIN protection, and exact verification enums', async () => {
+    expect(ALLOWED_ACCOUNT_STATUS_TRANSITIONS).toEqual({ ACTIVE: ['SUSPENDED', 'BANNED'], SUSPENDED: ['ACTIVE', 'BANNED'], BANNED: ['ACTIVE'], DEFAULTED: ['ACTIVE'] });
+    expect(getAllowedStatusTargets({ userRole: 'ADMIN', accountStatus: 'ACTIVE' })).toEqual([]);
+    expect(getAllowedStatusTargets({ userRole: 'BIDDER', accountStatus: 'ACTIVE' })).toEqual(['SUSPENDED', 'BANNED']);
+    expect(getAllowedVerificationActions({ userRole: 'BIDDER', verificationStatus: 'PENDING' }).canApprove).toBe(true);
+    await updateBidderVerification('9', { verificationStatus: 'APPROVE' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/users/9/verification', { method: 'PATCH', body: { verificationStatus: 'VERIFIED' } });
+    await updateBidderVerification('9', { verificationStatus: 'REJECTED', reason: 'Review failed' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/users/9/verification', { method: 'PATCH', body: { verificationStatus: 'REJECTED', reason: 'Review failed' } });
+    await expect(updateBidderVerification('9', { verificationStatus: 'REJECTED', reason: ' ' })).rejects.toThrow(/reason/i);
   });
 });

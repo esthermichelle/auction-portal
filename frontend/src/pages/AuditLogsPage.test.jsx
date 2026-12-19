@@ -1,8 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '../api/client.js';
 import { buildAuditLogsParams } from '../api/audit.js';
 import { AuditLogsPage } from './AuditLogsPage.jsx';
+
+function renderAuditPage() {
+  return render(<MemoryRouter><AuditLogsPage /></MemoryRouter>);
+}
 
 function jsonResponse(status, body) {
   return { status, ok: status >= 200 && status < 300, json: async () => body };
@@ -176,7 +181,7 @@ describe('AuditLogsPage', () => {
 
   it('renders USER and SESSION rows with actor and derived target', async () => {
     installFetch({ list: [USER_LOG, SESSION_LOG] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
 
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
@@ -184,7 +189,8 @@ describe('AuditLogsPage', () => {
     expect(screen.getByText('admin@example.com')).toBeTruthy();
     expect(screen.getByText('bidder42@example.com')).toBeTruthy();
     expect(screen.getByText('System')).toBeTruthy();
-    expect(screen.getByText('Session 5')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Session 5' }).getAttribute('href')).toBe('/admin/sessions/5');
+    expect(screen.getByRole('link', { name: 'bidder42@example.com' }).getAttribute('href')).toBe('/admin/users');
     expect(screen.getByText(/2 total/i)).toBeTruthy();
   });
 
@@ -204,7 +210,7 @@ describe('AuditLogsPage', () => {
         );
       },
     });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() => expect(screen.getByText(/No audit logs found/i)).toBeTruthy());
 
     // Go to page 2 first so the reset to page 1 is observable.
@@ -246,7 +252,7 @@ describe('AuditLogsPage', () => {
         }));
       },
     });
-    render(<AuditLogsPage />);
+    renderAuditPage();
 
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
@@ -265,7 +271,7 @@ describe('AuditLogsPage', () => {
 
   it('opens details from the { auditLog } envelope with previous/new status', async () => {
     installFetch({ list: [USER_LOG], detail: USER_LOG });
-    render(<AuditLogsPage />);
+    renderAuditPage();
 
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
@@ -281,7 +287,7 @@ describe('AuditLogsPage', () => {
 
   it('shows an empty state when there are no logs', async () => {
     installFetch({ list: [] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
 
     await waitFor(() => expect(screen.getByText(/No audit logs found/i)).toBeTruthy());
   });
@@ -290,7 +296,7 @@ describe('AuditLogsPage', () => {
     installFetch({
       listResponder: () => jsonResponse(500, { error: 'Internal server error' }),
     });
-    render(<AuditLogsPage />);
+    renderAuditPage();
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Could not load|Internal/i));
     expect(screen.getByRole('button', { name: /retry/i })).toBeTruthy();
@@ -303,7 +309,7 @@ describe('AuditLogsPage', () => {
       return jsonResponse(404, { error: 'Audit log not found' });
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<AuditLogsPage />);
+    renderAuditPage();
 
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
@@ -315,7 +321,7 @@ describe('AuditLogsPage', () => {
 
   it('does not trigger requests while typing numeric filters; Apply sends the final draft', async () => {
     const fetchMock = installFetch({ list: [] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() => expect(screen.getByText(/No audit logs found/i)).toBeTruthy());
     const initialCount = listCallUrls(fetchMock).length;
 
@@ -335,7 +341,7 @@ describe('AuditLogsPage', () => {
 
   it('Reset Filters clears both draft and applied filters', async () => {
     const fetchMock = installFetch({ list: [] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() => expect(screen.getByText(/No audit logs found/i)).toBeTruthy());
 
     fireEvent.change(screen.getByLabelText(/admin id/i), { target: { value: '42' } });
@@ -360,7 +366,7 @@ describe('AuditLogsPage', () => {
 
   it('prevents the API call when the date range is invalid', async () => {
     const fetchMock = installFetch({ list: [] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() => expect(screen.getByText(/No audit logs found/i)).toBeTruthy());
     const initialCount = listCallUrls(fetchMock).length;
 
@@ -380,7 +386,7 @@ describe('AuditLogsPage', () => {
 
   it('ignores a stale list response that resolves after a newer one', async () => {
     const { pendingLists } = installDeferredFetch({ list: [USER_LOG] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
     );
@@ -421,7 +427,7 @@ describe('AuditLogsPage', () => {
 
   it('ignores a stale list error that arrives after a newer success', async () => {
     const { pendingLists } = installDeferredFetch({ list: [USER_LOG] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
     );
@@ -449,7 +455,7 @@ describe('AuditLogsPage', () => {
 
   it('invalidates outstanding list requests when unmounted', async () => {
     const { pendingLists } = installDeferredFetch({ list: [USER_LOG] });
-    const { unmount, container } = render(<AuditLogsPage />);
+    const { unmount, container } = renderAuditPage();
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
     );
@@ -468,7 +474,7 @@ describe('AuditLogsPage', () => {
 
   it('keeps the newest detail selected when an older detail resolves late', async () => {
     const { pendingDetails } = installDeferredFetch({ list: [USER_LOG, SESSION_LOG] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
     );
@@ -492,7 +498,7 @@ describe('AuditLogsPage', () => {
 
   it('does not reopen the drawer when a detail request resolves after closing', async () => {
     const { pendingDetails } = installDeferredFetch({ list: [USER_LOG] });
-    render(<AuditLogsPage />);
+    renderAuditPage();
     await waitFor(() =>
       expect(screen.getByRole('cell', { name: 'APPROVE_BIDDER_VERIFICATION' })).toBeTruthy(),
     );
